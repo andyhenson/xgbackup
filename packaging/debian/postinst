@@ -11,5 +11,7 @@ if [ "$1" = "configure" ]; then
 	systemctl enable xgbackup-snapshot-monthly.timer || true
 	systemctl enable xgbackup-snapshot-yearly.timer || true
 	systemctl enable --now xgbackup-query.service || true
+	systemctl try-restart xgbackup-query.service || true
+	systemctl try-restart xgbackup-web.service || true
 fi
 exit 0

@@ -56,3 +56,24 @@ sudo smbpasswd -a xgb-demo
 ```
 
 Each client gets a writable share of its drop. `xgbackup-snaps` is a read-only share of the snapshot tree for setup and restore users. On the LAN, map the share. When the path crosses the internet, connect WireGuard first and map the share at the vault's tunnel address. See [vpn-offsite.md](vpn-offsite.md).
+
+## Vault copy
+
+The destination vault pulls current client files. Snapshots are not copied.
+
+```sh
+xgbackup copy --from /mnt/old/var/lib/xgbackup/pool --yes
+xgbackup copy --host OTHER --user PULL --key /root/pull.key --remote-pool /var/lib/xgbackup/pool --accept-host --yes
+```
+
+Without `--yes` the command lists the clients and does not change the vault. A remote host key is shown once; `--accept-host` saves it.
+
+The console menu has **Copy another vault**. The web UI has **Copy a vault** for a setup user. Both ask before a live drop is replaced.
+
+A local source is a mounted pool path, the directory that contains `clients/`. Public keys are read from `clients/<name>/key.pub`, or from `etc/xgbackup/clients` when the pool path ends in `var/lib/xgbackup/pool`. A remote SSH user must be able to read that pool. A client backup key cannot: those accounts are jailed in their own drop.
+
+Each source client is created here when it is missing, and its public key is installed. An existing client keeps its key when the source has no public key to install. Clients that exist only on this vault are left in place.
+
+## Sync client
+
+`xgbackup-sync menu` configures a Windows, Mac, or Linux client: vault address, host key, source folders, backup now, and a daily schedule. `xgbackup-sync run` is what the schedule calls. See `packaging/client/README.txt`.

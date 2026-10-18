@@ -1,4 +1,4 @@
-VERSION := 0.4.0
+VERSION := 0.5.0
 STAGE := packaging/out/stage
 DESTDIR ?=
 
@@ -67,8 +67,9 @@ client-archive:
 	rm -rf dist/work
 	mkdir -p dist/work
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o dist/work/xgbackup-sync$(EXT) ./cmd/xgbackup-sync
-	cp packaging/client/README.txt dist/work/README.txt
-	tar -C dist/work -czf dist/xgbackup-sync_$(VERSION)_$(GOOS)_$(GOARCH).tar.gz xgbackup-sync$(EXT) README.txt
+	cp packaging/client/README.txt packaging/client/install.ps1 packaging/client/install.sh dist/work/
+	chmod 755 dist/work/install.sh
+	tar -C dist/work -czf dist/xgbackup-sync_$(VERSION)_$(GOOS)_$(GOARCH).tar.gz xgbackup-sync$(EXT) README.txt install.ps1 install.sh
 	rm -rf dist/work
 
 clean:

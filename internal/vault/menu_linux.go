@@ -32,6 +32,7 @@ func Menu() error {
 			"ls", "List snapshots",
 			"browse", "Browse files in a snapshot",
 			"web", "Configure the web UI",
+			"copy", "Copy another vault",
 			"quit", "Leave the menu",
 		})
 		if err != nil || choice == "" || choice == "quit" {
@@ -81,6 +82,8 @@ func menuAct(choice string) error {
 		return menuBrowse(cfg.Pool)
 	case "web":
 		return menuWeb()
+	case "copy":
+		return menuCopy(cfg)
 	default:
 		return nil
 	}

@@ -1,5 +1,5 @@
 Name:           xgbackup
-Version:        0.4.0
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Linux backup vault
 License:        MIT
@@ -49,6 +49,8 @@ if [ $1 -eq 1 ] || [ $1 -eq 2 ]; then
     getent group xgbackup >/dev/null || groupadd --system xgbackup || true
     id xgbackup >/dev/null 2>&1 || useradd --system --gid xgbackup --home-dir /var/lib/xgbackup --no-create-home --shell /usr/sbin/nologin xgbackup || true
     systemctl enable --now xgbackup-query.service || true
+    systemctl try-restart xgbackup-query.service || true
+    systemctl try-restart xgbackup-web.service || true
 fi
 
 %preun

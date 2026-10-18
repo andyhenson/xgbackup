@@ -45,6 +45,8 @@ test -f /root/.xgbackup/known_hosts
 out=$(xgbackup-sync -src "$SRC")
 printf '%s\n' "$out" | grep -q 'identical=[1-9]'
 printf '%s\n' "$out" | grep -vq 'skipped='
+out=$(xgbackup-sync run)
+printf '%s\n' "$out" | grep -q 'identical=[1-9]'
 
 rm -f "$SRC/extra.txt"
 out=$(xgbackup-sync -src "$SRC")
@@ -90,9 +92,10 @@ if ssh -i "$KEY" -o BatchMode=yes -o IdentitiesOnly=yes \
 fi
 test -d "$SNAPS/$snap"
 
+before=$(ls "$SNAPS" | grep -c '^daily-' || true)
 xgbackup snapshot --schedule daily
-count=$(ls "$SNAPS" | grep -c '^daily-' || true)
-test "$count" = "1"
+after=$(ls "$SNAPS" | grep -c '^daily-' || true)
+test "$before" = "$after"
 
 ssh-keygen -t ed25519 -N "" -f /tmp/xg-badkey -q
 set +e
@@ -132,5 +135,29 @@ xgbackup ls --snapshot "$snap" --client xgb-demo --path nested | grep -q 'sample
 rm -rf /tmp/xg-restore-all
 xgbackup restore --client xgb-demo --snapshot "$snap" --path . --dest /tmp/xg-restore-all
 test -f /tmp/xg-restore-all/nested/sample.txt
+
+rm -rf /tmp/xg-srcpool
+mkdir -p /tmp/xg-srcpool/clients/xgb-copy/jail/drop/nested
+mkdir -p /tmp/xg-srcpool/snaps/daily-old/xgb-copy
+printf 'copied\n' > /tmp/xg-srcpool/clients/xgb-copy/jail/drop/nested/a.txt
+printf 'nope\n' > /tmp/xg-srcpool/snaps/daily-old/xgb-copy/secret.txt
+ssh-keygen -t ed25519 -N "" -f /tmp/xg-copykey -q
+cp /tmp/xg-copykey.pub /tmp/xg-srcpool/clients/xgb-copy/key.pub
+if xgbackup copy --from /tmp/xg-srcpool >/tmp/xg-copy-dry.out 2>&1; then
+	echo "copy without --yes should stop" >&2
+	exit 1
+fi
+grep -q 'pass --yes' /tmp/xg-copy-dry.out
+test ! -d /var/lib/xgbackup/pool/clients/xgb-copy
+xgbackup copy --from /tmp/xg-srcpool --yes
+test -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/nested/a.txt
+test ! -d /var/lib/xgbackup/pool/snaps/daily-old
+grep -q . /home/xgb-copy/.ssh/authorized_keys
+printf 'newer\n' > /tmp/xg-srcpool/clients/xgb-copy/jail/drop/b.txt
+rm -f /tmp/xg-srcpool/clients/xgb-copy/jail/drop/nested/a.txt
+xgbackup copy --from /tmp/xg-srcpool --yes
+test ! -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/nested/a.txt
+test -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/b.txt
+test -f "$SNAPS/$snap/xgb-demo/nested/sample.txt"
 
 echo "acceptance ok"

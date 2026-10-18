@@ -171,6 +171,9 @@ func AddClient(pool, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := os.WriteFile(filepath.Join(clientDir(pool, name), "key.pub"), pub, 0o644); err != nil {
+		return "", err
+	}
 	home := u.HomeDir
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {

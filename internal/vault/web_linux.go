@@ -130,6 +130,14 @@ func (s *webServer) serve(w http.ResponseWriter, r *http.Request) {
 		s.restore(w, r, user)
 		return
 	}
+	if r.URL.Path == "/copy" {
+		if !access.AllowSetup(s.cfg.SetupUsers, user) {
+			http.Error(w, "setup permission is required", http.StatusForbidden)
+			return
+		}
+		s.copyPage(w, r)
+		return
+	}
 	s.browse(w, r, user)
 }
 
@@ -353,7 +361,11 @@ func (s *webServer) browse(w http.ResponseWriter, r *http.Request, user string) 
 	if client != "" {
 		fmt.Fprintf(&b, ` / <a href="/?snapshot=%s&amp;client=%s">%s</a>`, html.EscapeString(snap), html.EscapeString(client), html.EscapeString(client))
 	}
-	fmt.Fprintf(&b, `</p><p>Signed in as %s. <a href="/logout">Log out</a></p><ul>`, html.EscapeString(user))
+	fmt.Fprintf(&b, `</p><p>Signed in as %s. <a href="/logout">Log out</a></p>`, html.EscapeString(user))
+	if access.AllowSetup(s.cfg.SetupUsers, user) {
+		b.WriteString(`<p><a href="/copy">Copy a vault</a></p>`)
+	}
+	b.WriteString(`<ul>`)
 	for _, name := range names {
 		nextPath := rel
 		linkName := name

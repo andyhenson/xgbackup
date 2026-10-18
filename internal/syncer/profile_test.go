@@ -3,12 +3,20 @@ package syncer
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
 func TestProfileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	in := Profile{Host: "10.4.1.33", Port: 22, User: "xgb-demo", Key: filepath.Join(dir, "xgb-demo.key")}
+	in := Profile{
+		Host:     "10.4.1.33",
+		Port:     22,
+		User:     "xgb-demo",
+		Key:      filepath.Join(dir, "xgb-demo.key"),
+		Srcs:     []string{filepath.Join(dir, "docs"), filepath.Join(dir, "photos")},
+		Schedule: "02:30",
+	}
 	if err := SaveProfile(dir, in); err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +24,7 @@ func TestProfileRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != in {
+	if !reflect.DeepEqual(got, in) {
 		t.Fatalf("got %+v", got)
 	}
 	missing, err := LoadProfile(filepath.Join(dir, "absent"))

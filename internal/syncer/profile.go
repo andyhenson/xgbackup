@@ -11,10 +11,12 @@ import (
 
 // Profile is the remembered vault connection in ~/.xgbackup/profile.
 type Profile struct {
-	Host string
-	Port int
-	User string
-	Key  string
+	Host     string
+	Port     int
+	User     string
+	Key      string
+	Srcs     []string
+	Schedule string
 }
 
 func ProfileDir() (string, error) {
@@ -64,6 +66,12 @@ func LoadProfile(dir string) (Profile, error) {
 			p.User = val
 		case "key":
 			p.Key = val
+		case "src":
+			if val != "" {
+				p.Srcs = append(p.Srcs, val)
+			}
+		case "schedule":
+			p.Schedule = val
 		default:
 			return Profile{}, fmt.Errorf("unknown profile field %s", key)
 		}
@@ -84,8 +92,18 @@ func SaveProfile(dir string, p Profile) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	data := fmt.Sprintf("host=%s\nport=%d\nuser=%s\nkey=%s\n", p.Host, p.Port, p.User, p.Key)
-	return os.WriteFile(filepath.Join(dir, "profile"), []byte(data), 0o600)
+	var b strings.Builder
+	fmt.Fprintf(&b, "host=%s\nport=%d\nuser=%s\nkey=%s\n", p.Host, p.Port, p.User, p.Key)
+	for _, src := range p.Srcs {
+		if strings.TrimSpace(src) == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "src=%s\n", src)
+	}
+	if p.Schedule != "" {
+		fmt.Fprintf(&b, "schedule=%s\n", p.Schedule)
+	}
+	return os.WriteFile(filepath.Join(dir, "profile"), []byte(b.String()), 0o600)
 }
 
 // CopyKnownHosts stores a known_hosts file in the profile directory.
