@@ -22,12 +22,21 @@ type ClientStatus struct {
 	LastError        string `json:"last_error"`
 }
 
+type CloudReport struct {
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	OK    bool   `json:"ok"`
+	Time  string `json:"time,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
 type Status struct {
 	VaultID        string         `json:"vault_id"`
 	Time           string         `json:"time"`
 	PoolFreeBytes  uint64         `json:"pool_free_bytes"`
 	PoolTotalBytes uint64         `json:"pool_total_bytes"`
 	Clients        []ClientStatus `json:"clients"`
+	Cloud          []CloudReport  `json:"cloud,omitempty"`
 }
 
 func WriteStatus(cfg config.Config) error {
@@ -92,6 +101,30 @@ func BuildStatus(cfg config.Config) (Status, error) {
 		}
 		out.Clients = append(out.Clients, item)
 	}
+	cloud, err := cloudReports(state)
+	if err != nil {
+		return Status{}, err
+	}
+	out.Cloud = cloud
+	return out, nil
+}
+
+func cloudReports(state State) ([]CloudReport, error) {
+	cfg, err := loadCloud()
+	if err != nil {
+		return nil, err
+	}
+	var out []CloudReport
+	for _, src := range cfg.Sources {
+		run := state.Cloud[src.Name]
+		out = append(out, CloudReport{
+			Name:  src.Name,
+			Kind:  src.Kind,
+			OK:    run.OK,
+			Time:  run.Time,
+			Error: run.Error,
+		})
+	}
 	return out, nil
 }
 
@@ -132,6 +165,21 @@ func statusText(cfg config.Config) (string, error) {
 		fmt.Fprintf(&b, "client %s last_snapshot=%s %s", c.Name, emptyDash(c.LastSnapshot), ok)
 		if c.LastError != "" {
 			fmt.Fprintf(&b, " error=%s", c.LastError)
+		}
+		fmt.Fprintf(&b, "\n")
+	}
+	for _, c := range st.Cloud {
+		ok := "never"
+		if c.Time != "" {
+			if c.OK {
+				ok = "ok"
+			} else {
+				ok = "failed"
+			}
+		}
+		fmt.Fprintf(&b, "cloud %s %s %s", c.Name, c.Kind, ok)
+		if c.Error != "" {
+			fmt.Fprintf(&b, " error=%s", c.Error)
 		}
 		fmt.Fprintf(&b, "\n")
 	}

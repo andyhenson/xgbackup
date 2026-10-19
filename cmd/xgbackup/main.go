@@ -46,6 +46,8 @@ func main() {
 		err = cmdSmb(os.Args[2:])
 	case "copy":
 		err = cmdCopy(os.Args[2:])
+	case "cloud":
+		err = cmdCloud(os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -72,8 +74,14 @@ Usage:
   xgbackup access list
   xgbackup web
   xgbackup smb sync
- xgbackup copy --from POOL --yes
- xgbackup copy --host HOST --user USER --key KEY --remote-pool POOL --accept-host --yes
+  xgbackup copy --from POOL --yes
+  xgbackup copy --host HOST --user USER --key KEY --remote-pool POOL --accept-host --yes
+  xgbackup cloud add git --name NAME --url URL
+  xgbackup cloud add rclone --name NAME --device DEVICE --path PATH
+  xgbackup cloud list
+  xgbackup cloud run [--name NAME]
+  xgbackup cloud remove NAME
+  xgbackup cloud schedule 21:00
 `, version.Version)
 }
 

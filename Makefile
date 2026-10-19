@@ -1,4 +1,4 @@
-VERSION := 0.5.0
+VERSION := 0.6.0
 STAGE := packaging/out/stage
 DESTDIR ?=
 
@@ -23,6 +23,8 @@ install: build
 	install -m 644 packaging/systemd/xgbackup-snapshot-weekly.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-snapshot-monthly.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-snapshot-yearly.timer $(DESTDIR)/usr/lib/systemd/system/
+	install -m 644 packaging/systemd/xgbackup-cloud.service $(DESTDIR)/usr/lib/systemd/system/
+	install -m 644 packaging/systemd/xgbackup-cloud.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-web.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-query.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-menu.service $(DESTDIR)/usr/lib/systemd/system/

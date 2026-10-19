@@ -19,6 +19,7 @@ type ClientState struct {
 
 type State struct {
 	Clients map[string]ClientState `json:"clients"`
+	Cloud   map[string]CloudState  `json:"cloud,omitempty"`
 }
 
 func loadState() (State, error) {
@@ -35,6 +36,9 @@ func loadState() (State, error) {
 	}
 	if st.Clients == nil {
 		st.Clients = map[string]ClientState{}
+	}
+	if st.Cloud == nil {
+		st.Cloud = map[string]CloudState{}
 	}
 	return st, nil
 }

@@ -10,6 +10,11 @@ if [ "$1" = "configure" ]; then
 	systemctl enable xgbackup-snapshot-weekly.timer || true
 	systemctl enable xgbackup-snapshot-monthly.timer || true
 	systemctl enable xgbackup-snapshot-yearly.timer || true
+	if [ -f /etc/xgbackup/cloud.json ] && grep -q '"daily": "off"' /etc/xgbackup/cloud.json; then
+		:
+	else
+		systemctl enable xgbackup-cloud.timer || true
+	fi
 	systemctl enable --now xgbackup-query.service || true
 	systemctl try-restart xgbackup-query.service || true
 	systemctl try-restart xgbackup-web.service || true

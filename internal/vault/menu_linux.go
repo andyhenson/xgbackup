@@ -33,6 +33,7 @@ func Menu() error {
 			"browse", "Browse files in a snapshot",
 			"web", "Configure the web UI",
 			"copy", "Copy another vault",
+			"cloud", "Cloud sources",
 			"quit", "Leave the menu",
 		})
 		if err != nil || choice == "" || choice == "quit" {
@@ -84,6 +85,8 @@ func menuAct(choice string) error {
 		return menuWeb()
 	case "copy":
 		return menuCopy(cfg)
+	case "cloud":
+		return menuCloud()
 	default:
 		return nil
 	}

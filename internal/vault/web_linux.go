@@ -138,6 +138,14 @@ func (s *webServer) serve(w http.ResponseWriter, r *http.Request) {
 		s.copyPage(w, r)
 		return
 	}
+	if r.URL.Path == "/cloud" || strings.HasPrefix(r.URL.Path, "/cloud/") {
+		if !access.AllowSetup(s.cfg.SetupUsers, user) {
+			http.Error(w, "setup permission is required", http.StatusForbidden)
+			return
+		}
+		s.cloudPage(w, r)
+		return
+	}
 	s.browse(w, r, user)
 }
 
@@ -364,6 +372,7 @@ func (s *webServer) browse(w http.ResponseWriter, r *http.Request, user string) 
 	fmt.Fprintf(&b, `</p><p>Signed in as %s. <a href="/logout">Log out</a></p>`, html.EscapeString(user))
 	if access.AllowSetup(s.cfg.SetupUsers, user) {
 		b.WriteString(`<p><a href="/copy">Copy a vault</a></p>`)
+		b.WriteString(`<p><a href="/cloud">Cloud sources</a></p>`)
 	}
 	b.WriteString(`<ul>`)
 	for _, name := range names {

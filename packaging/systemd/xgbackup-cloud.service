@@ -1,0 +1,7 @@
+[Unit]
+Description=XG Backup cloud clone
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/xgbackup cloud run

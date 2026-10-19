@@ -1,0 +1,10 @@
+[Unit]
+Description=XG Backup cloud clone
+
+[Timer]
+OnCalendar=*-*-* 21:00:00
+Persistent=true
+Unit=xgbackup-cloud.service
+
+[Install]
+WantedBy=timers.target

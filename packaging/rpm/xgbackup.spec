@@ -1,5 +1,5 @@
 Name:           xgbackup
-Version:        0.5.0
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        Linux backup vault
 License:        MIT
@@ -36,6 +36,8 @@ cp -a %{stage}/usr/share/doc/xgbackup/. %{buildroot}/usr/share/doc/xgbackup/
 /usr/lib/systemd/system/xgbackup-web.service
 /usr/lib/systemd/system/xgbackup-query.service
 /usr/lib/systemd/system/xgbackup-menu.service
+/usr/lib/systemd/system/xgbackup-cloud.service
+/usr/lib/systemd/system/xgbackup-cloud.timer
 /usr/share/doc/xgbackup
 
 %post
@@ -46,6 +48,11 @@ if [ $1 -eq 1 ] || [ $1 -eq 2 ]; then
     systemctl enable xgbackup-snapshot-weekly.timer || true
     systemctl enable xgbackup-snapshot-monthly.timer || true
     systemctl enable xgbackup-snapshot-yearly.timer || true
+    if [ -f /etc/xgbackup/cloud.json ] && grep -q '"daily": "off"' /etc/xgbackup/cloud.json; then
+        :
+    else
+        systemctl enable xgbackup-cloud.timer || true
+    fi
     getent group xgbackup >/dev/null || groupadd --system xgbackup || true
     id xgbackup >/dev/null 2>&1 || useradd --system --gid xgbackup --home-dir /var/lib/xgbackup --no-create-home --shell /usr/sbin/nologin xgbackup || true
     systemctl enable --now xgbackup-query.service || true
@@ -60,4 +67,5 @@ if [ $1 -eq 0 ]; then
     systemctl disable --now xgbackup-snapshot-weekly.timer || true
     systemctl disable --now xgbackup-snapshot-monthly.timer || true
     systemctl disable --now xgbackup-snapshot-yearly.timer || true
+    systemctl disable --now xgbackup-cloud.timer || true
 fi

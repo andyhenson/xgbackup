@@ -143,6 +143,11 @@ func enableTimers() error {
 			return err
 		}
 	}
+	if _, err := os.Stat("/usr/lib/systemd/system/xgbackup-cloud.timer"); err == nil {
+		if err := run("systemctl", "enable", "xgbackup-cloud.timer"); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

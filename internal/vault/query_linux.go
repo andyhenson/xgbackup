@@ -59,6 +59,7 @@ func Query() error {
 	mux.HandleFunc("/web/setup", handleWebSetup)
 	mux.HandleFunc("/copy/preview", handleCopyPreview)
 	mux.HandleFunc("/copy", handleCopy)
+	mux.HandleFunc("/cloud", handleCloud)
 	server := &http.Server{
 		Handler: mux,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {

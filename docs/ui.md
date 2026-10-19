@@ -74,6 +74,20 @@ A local source is a mounted pool path, the directory that contains `clients/`. P
 
 Each source client is created here when it is missing, and its public key is installed. An existing client keeps its key when the source has no public key to install. Clients that exist only on this vault are left in place.
 
+## Cloud sources
+
+The vault pulls a git mirror, or a folder from an rclone device, into a client drop. The default client is `xgb-cloud`. The daily timer is 21:00. The daily snapshot stays at midnight.
+
+```sh
+sudo xgbackup cloud add git --name xgbackup --url https://github.com/andyhenson/xgbackup.git
+sudo xgbackup cloud add rclone --name docs --device onedrive --path DocumentsAH
+sudo xgbackup cloud run --name docs
+sudo xgbackup cloud schedule 21:00
+sudo xgbackup cloud schedule off
+```
+
+`git` and `rclone` are installed by hand. A git URL must not contain a token. A private GitHub repo uses an SSH key under `/etc/xgbackup` and a `git@github.com:org/repo.git` URL. An rclone device is created with `rclone config` (`RCLONE_CONFIG=/etc/xgbackup/rclone.conf`) or with **Set up rclone** on the web page. The menu has **Cloud sources**. `xgbackup status` includes the last result for each source.
+
 ## Sync client
 
 `xgbackup-sync menu` configures a Windows, Mac, or Linux client: vault address, host key, source folders, backup now, and a daily schedule. `xgbackup-sync run` is what the schedule calls. See `packaging/client/README.txt`.

@@ -141,6 +141,7 @@ mkdir -p /tmp/xg-srcpool/clients/xgb-copy/jail/drop/nested
 mkdir -p /tmp/xg-srcpool/snaps/daily-old/xgb-copy
 printf 'copied\n' > /tmp/xg-srcpool/clients/xgb-copy/jail/drop/nested/a.txt
 printf 'nope\n' > /tmp/xg-srcpool/snaps/daily-old/xgb-copy/secret.txt
+rm -f /tmp/xg-copykey /tmp/xg-copykey.pub
 ssh-keygen -t ed25519 -N "" -f /tmp/xg-copykey -q
 cp /tmp/xg-copykey.pub /tmp/xg-srcpool/clients/xgb-copy/key.pub
 if xgbackup copy --from /tmp/xg-srcpool >/tmp/xg-copy-dry.out 2>&1; then
@@ -148,6 +149,13 @@ if xgbackup copy --from /tmp/xg-srcpool >/tmp/xg-copy-dry.out 2>&1; then
 	exit 1
 fi
 grep -q 'pass --yes' /tmp/xg-copy-dry.out
+if [ -d /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop ]; then
+	btrfs subvolume delete /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop
+fi
+rm -rf /var/lib/xgbackup/pool/clients/xgb-copy
+if id xgb-copy >/dev/null 2>&1; then
+	userdel -r xgb-copy
+fi
 test ! -d /var/lib/xgbackup/pool/clients/xgb-copy
 xgbackup copy --from /tmp/xg-srcpool --yes
 test -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/nested/a.txt
@@ -159,5 +167,82 @@ xgbackup copy --from /tmp/xg-srcpool --yes
 test ! -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/nested/a.txt
 test -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/b.txt
 test -f "$SNAPS/$snap/xgb-demo/nested/sample.txt"
+
+rm -rf /tmp/xg-cloud-git
+mkdir -p /tmp/xg-cloud-git
+git -C /tmp/xg-cloud-git init
+git -C /tmp/xg-cloud-git config user.email test@example.com
+git -C /tmp/xg-cloud-git config user.name test
+printf 'hello\n' > /tmp/xg-cloud-git/hello.txt
+git -C /tmp/xg-cloud-git add hello.txt
+git -C /tmp/xg-cloud-git commit -m first
+xgbackup cloud remove mirror >/dev/null 2>&1 || true
+xgbackup cloud add git --name mirror --url /tmp/xg-cloud-git
+xgbackup cloud run --name mirror
+MIRROR=/var/lib/xgbackup/pool/clients/xgb-cloud/jail/drop/mirror.git
+test -f "$MIRROR/HEAD"
+want=$(git -C /tmp/xg-cloud-git rev-parse HEAD)
+got=$(git --git-dir "$MIRROR" rev-parse HEAD)
+test "$want" = "$got"
+printf 'more\n' >> /tmp/xg-cloud-git/hello.txt
+git -C /tmp/xg-cloud-git add hello.txt
+git -C /tmp/xg-cloud-git commit -m second
+xgbackup cloud run --name mirror
+want=$(git -C /tmp/xg-cloud-git rev-parse HEAD)
+got=$(git --git-dir "$MIRROR" rev-parse HEAD)
+test "$want" = "$got"
+if xgbackup cloud add git --name badtoken --url 'https://user:token@github.com/org/repo.git'; then
+	echo "git url with a token was accepted" >&2
+	exit 1
+fi
+
+rm -rf /tmp/xg-cloud-files
+mkdir -p /tmp/xg-cloud-files
+printf 'a\n' > /tmp/xg-cloud-files/a.txt
+if command -v rclone >/dev/null 2>&1 && rclone version >/dev/null 2>&1; then
+	mkdir -p /etc/xgbackup
+	rclone config create localtest local --config /etc/xgbackup/rclone.conf
+	chmod 600 /etc/xgbackup/rclone.conf
+else
+	mkdir -p /tmp/xg-bin
+	cat > /tmp/xg-bin/rclone <<'EOF'
+#!/bin/sh
+if [ "$1" = listremotes ]; then
+	echo "localtest:"
+	exit 0
+fi
+if [ "$1" = sync ]; then
+	src=$2
+	dest=$3
+	path=${src#localtest:}
+	rm -rf "$dest"
+	mkdir -p "$dest"
+	cp -a "$path"/. "$dest"/
+	exit 0
+fi
+echo "stand-in rclone cannot $1" >&2
+exit 1
+EOF
+	chmod 755 /tmp/xg-bin/rclone
+	export PATH="/tmp/xg-bin:$PATH"
+fi
+xgbackup cloud remove files >/dev/null 2>&1 || true
+xgbackup cloud add rclone --name files --device localtest --path /tmp/xg-cloud-files
+xgbackup cloud run --name files
+DROP=/var/lib/xgbackup/pool/clients/xgb-cloud/jail/drop/files
+test -f "$DROP/a.txt"
+rm -f /tmp/xg-cloud-files/a.txt
+printf 'b\n' > /tmp/xg-cloud-files/b.txt
+xgbackup cloud run --name files
+test ! -f "$DROP/a.txt"
+test -f "$DROP/b.txt"
+xgbackup status | grep -q 'cloud mirror git ok'
+xgbackup status | grep -q 'cloud files rclone ok'
+systemctl daemon-reload
+systemctl enable xgbackup-cloud.timer
+systemctl is-enabled xgbackup-cloud.timer >/dev/null
+grep -q 'Persistent=true' /usr/lib/systemd/system/xgbackup-cloud.timer
+xgbackup cloud schedule 21:00
+grep -q 'OnCalendar=\*-\*-\* 21:00:00' /etc/systemd/system/xgbackup-cloud.timer.d/time.conf
 
 echo "acceptance ok"
