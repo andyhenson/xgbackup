@@ -6,6 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/user"
+	"strings"
 
 	"github.com/xgbackup/xgbackup/internal/config"
 	"github.com/xgbackup/xgbackup/internal/vault"
@@ -17,6 +20,7 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	maybeReexec()
 	var err error
 	switch os.Args[1] {
 	case "version", "-version", "--version":
@@ -24,8 +28,12 @@ func main() {
 		return
 	case "init":
 		err = cmdInit(os.Args[2:])
-	case "client":
+	case "client", "account":
 		err = cmdClient(os.Args[2:])
+	case "net":
+		err = cmdNet(os.Args[2:])
+	case "passwd":
+		err = cmdPasswd()
 	case "snapshot":
 		err = cmdSnapshot(os.Args[2:])
 	case "status":
@@ -63,8 +71,12 @@ func usage() {
 
 Usage:
   xgbackup init --device /dev/nvme1n1
-  xgbackup client add xgb-demo
+  xgbackup account add NAME
   xgbackup client list
+  xgbackup net set --address ADDR --prefix BITS --gateway ADDR --dns ADDR
+  xgbackup web allow any|CIDR[,CIDR]
+  xgbackup smb allow any|CIDR[,CIDR]
+  xgbackup passwd
   xgbackup snapshot --schedule daily
   xgbackup status
   xgbackup ls [--snapshot NAME] [--client NAME] [--path PATH]
@@ -83,6 +95,91 @@ Usage:
   xgbackup cloud remove NAME
   xgbackup cloud schedule 21:00
 `, version.Version)
+}
+
+func maybeReexec() {
+	if os.Geteuid() == 0 {
+		return
+	}
+	switch os.Args[1] {
+	case "version", "-version", "--version", "menu", "web", "query", "ls", "status":
+		return
+	}
+	if !inGroup("xgbackup") {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "/usr/bin/xgbackup"
+	}
+	cmd := exec.Command("sudo", append([]string{"-n", exe}, os.Args[1:]...)...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err = cmd.Run()
+	if err == nil {
+		os.Exit(0)
+	}
+	if ee, ok := err.(*exec.ExitError); ok {
+		os.Exit(ee.ExitCode())
+	}
+	fmt.Fprintf(os.Stderr, "xgbackup: %s\n", err)
+	os.Exit(1)
+}
+
+func inGroup(name string) bool {
+	g, err := user.LookupGroup(name)
+	if err != nil {
+		return false
+	}
+	groups, err := os.Getgroups()
+	if err != nil {
+		return false
+	}
+	for _, id := range groups {
+		if fmt.Sprint(id) == g.Gid {
+			return true
+		}
+	}
+	return false
+}
+
+func cmdNet(args []string) error {
+	if len(args) < 1 || args[0] != "set" {
+		return fmt.Errorf("net set --address ADDR --prefix BITS --gateway ADDR --dns ADDR")
+	}
+	fs := flag.NewFlagSet("net set", flag.ContinueOnError)
+	addr := fs.String("address", "", "IP address")
+	prefix := fs.String("prefix", "", "prefix length")
+	gateway := fs.String("gateway", "", "gateway")
+	dns := fs.String("dns", "", "DNS server")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	return vault.SetAddress(*addr, *prefix, *gateway, *dns)
+}
+
+func cmdPasswd() error {
+	fmt.Fprint(os.Stderr, "New password: ")
+	var password string
+	if _, err := fmt.Scanln(&password); err != nil {
+		return err
+	}
+	if len(password) < 8 {
+		return fmt.Errorf("password must be at least 8 characters")
+	}
+	for _, name := range []string{"menu", "admin"} {
+		if _, err := user.Lookup(name); err != nil {
+			continue
+		}
+		cmd := exec.Command("chpasswd")
+		cmd.Stdin = strings.NewReader(name + ":" + password + "\n")
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("password for %s: %w", name, err)
+		}
+	}
+	fmt.Println("password updated")
+	return nil
 }
 
 func cmdInit(args []string) error {

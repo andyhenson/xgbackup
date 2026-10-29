@@ -5,7 +5,7 @@ package vault
 import (
 	"fmt"
 	"os"
-	"path/filepath"
+	"os/user"
 	"sort"
 	"strings"
 	"time"
@@ -30,15 +30,18 @@ func Snapshot(schedule string) error {
 		fmt.Printf("%s snapshots are disabled\n", schedule)
 		return nil
 	}
-	if sch.Keep < 1 {
+	if schedule != "yearly" && sch.Keep < 1 {
 		return fmt.Errorf("keep for %s must be at least 1", schedule)
 	}
 	clients, err := ListClients(cfg.Pool)
 	if err != nil {
 		return err
 	}
-	if err := mkdirRoot(snapsRoot(cfg.Pool), 0o700); err != nil {
+	if err := mkdirRoot(snapsRoot(cfg.Pool), 0o750); err != nil {
 		return err
+	}
+	if grp, err := user.LookupGroup("xgbackup"); err == nil {
+		_ = run("chgrp", grp.Gid, snapsRoot(cfg.Pool))
 	}
 	if len(clients) == 0 {
 		fmt.Println("no clients")
@@ -48,80 +51,66 @@ func Snapshot(schedule string) error {
 	if err != nil {
 		return err
 	}
-	destRoot := snapshotTree(cfg.Pool, snap)
-	if _, err := os.Stat(destRoot); err == nil {
-		if err := deleteSnapshotTree(destRoot); err != nil {
+	dest := snapshotTree(cfg.Pool, snap)
+	if _, err := os.Stat(dest); os.IsNotExist(err) {
+		if err := run("btrfs", "subvolume", "snapshot", "-r", dropRoot(cfg.Pool), dest); err != nil {
 			return err
 		}
-	} else if !os.IsNotExist(err) {
+		fmt.Printf("snapshot %s\n", snap)
+	} else if err != nil {
 		return err
-	}
-	if err := mkdirRoot(destRoot, 0o700); err != nil {
-		return err
+	} else {
+		fmt.Printf("snapshot %s already exists\n", snap)
 	}
 	st, err := loadState()
 	if err != nil {
 		return err
 	}
-	failed := 0
 	for _, name := range clients {
-		dest := clientSnapDir(cfg.Pool, snap, name)
-		if err := run("btrfs", "subvolume", "snapshot", "-r", dropDir(cfg.Pool, name), dest); err != nil {
-			failed++
-			prev := st.Clients[name]
-			prev.LastSnapshotOK = false
-			prev.LastError = err.Error()
-			st.Clients[name] = prev
-			fmt.Fprintf(os.Stderr, "%s: %s\n", name, err)
-			continue
-		}
 		st.Clients[name] = ClientState{
 			LastSnapshot:     snap,
 			LastSnapshotTime: time.Now().UTC().Format(time.RFC3339),
 			LastSnapshotOK:   true,
-			LastError:        "",
 		}
 		fmt.Printf("%s snapshot %s\n", name, snap)
 	}
-	if failed == len(clients) {
-		_ = os.Remove(destRoot)
-	}
-	if err := pruneSchedule(cfg.Pool, schedule, sch.Keep); err != nil {
+	if err := pruneSnapshots(cfg); err != nil {
 		return err
 	}
 	if err := saveState(st); err != nil {
 		return err
 	}
-	if err := WriteStatus(cfg); err != nil {
-		return err
-	}
-	if failed > 0 {
-		return fmt.Errorf("%d client snapshot(s) failed", failed)
-	}
-	return nil
+	return WriteStatus(cfg)
 }
 
 func snapshotName(schedule string, now time.Time) (string, error) {
 	switch schedule {
 	case "hourly":
-		return schedule + "-" + now.UTC().Format("20060102T15"), nil
+		return "snap-" + now.UTC().Format("20060102T15"), nil
 	case "daily", "weekly", "monthly", "yearly":
-		return schedule + "-" + now.UTC().Format("20060102"), nil
+		return "snap-" + now.UTC().Format("20060102"), nil
 	default:
 		return "", fmt.Errorf("unknown schedule %s", schedule)
 	}
 }
 
-func pruneSchedule(pool, schedule string, keep int) error {
-	names, err := snapshotNames(snapsRoot(pool))
+func pruneSnapshots(cfg config.Config) error {
+	names, err := snapshotNames(snapsRoot(cfg.Pool))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
 	}
-	for _, old := range retain.PruneNames(retain.FilterPrefix(names, schedule), keep) {
-		if err := deleteSnapshotTree(snapshotTree(pool, old)); err != nil {
+	pol := retain.Policy{
+		DailyOn: cfg.Schedules["daily"].Enabled, DailyKeep: cfg.Schedules["daily"].Keep,
+		WeeklyOn: cfg.Schedules["weekly"].Enabled, WeeklyKeep: cfg.Schedules["weekly"].Keep,
+		MonthlyOn: cfg.Schedules["monthly"].Enabled, MonthlyKeep: cfg.Schedules["monthly"].Keep,
+		YearlyOn: cfg.Schedules["yearly"].Enabled, YearlyKeep: cfg.Schedules["yearly"].Keep,
+		HourlyOn: cfg.Schedules["hourly"].Enabled, HourlyKeep: cfg.Schedules["hourly"].Keep,
+	}
+	for _, old := range retain.Drop(names, pol) {
+		if err := deleteSnapshotTree(snapshotTree(cfg.Pool, old)); err != nil {
 			return err
 		}
 		fmt.Printf("pruned %s\n", old)
@@ -158,19 +147,13 @@ func deleteSnapshot(path string) error {
 }
 
 func deleteSnapshotTree(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if _, err := os.Stat(dir); err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
 	}
-	for _, e := range entries {
-		if err := deleteSnapshot(filepath.Join(dir, e.Name())); err != nil {
-			return err
-		}
-	}
-	return os.Remove(dir)
+	return deleteSnapshot(dir)
 }
 
 func newestSnapshotForClient(pool, client string) (string, error) {

@@ -4,12 +4,31 @@ if [ "$1" = "configure" ]; then
 	if ! id xgbackup >/dev/null 2>&1; then
 		adduser --system --group --home /var/lib/xgbackup --no-create-home xgbackup || true
 	fi
+	groupadd -f xgbackup-clients || true
+	cat > /usr/bin/xgbackup-menu <<'EOF'
+#!/bin/sh
+exec /usr/bin/xgbackup menu
+EOF
+	chmod 755 /usr/bin/xgbackup-menu
+	if ! id menu >/dev/null 2>&1; then
+		useradd --create-home --shell /usr/bin/xgbackup-menu --comment "XG Backup menu" menu || true
+	fi
+	usermod -aG xgbackup menu || true
+	usermod -aG xgbackup xgbackup || true
+	if [ -x /usr/lib/xgbackup/ssh-shell ]; then
+		grep -qxF /usr/lib/xgbackup/ssh-shell /etc/shells || echo /usr/lib/xgbackup/ssh-shell >> /etc/shells
+	fi
+	if id menu >/dev/null 2>&1; then
+		usermod -s /usr/bin/xgbackup-menu menu || true
+	fi
+	systemctl disable --now samba-ad-dc.service >/dev/null 2>&1 || true
 	systemctl daemon-reload || true
 	systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target || true
 	systemctl enable xgbackup-snapshot-daily.timer || true
 	systemctl enable xgbackup-snapshot-weekly.timer || true
 	systemctl enable xgbackup-snapshot-monthly.timer || true
 	systemctl enable xgbackup-snapshot-yearly.timer || true
+	systemctl disable xgbackup-snapshot-hourly.timer || true
 	if [ -f /etc/xgbackup/cloud.json ] && grep -q '"daily": "off"' /etc/xgbackup/cloud.json; then
 		:
 	else
@@ -17,6 +36,8 @@ if [ "$1" = "configure" ]; then
 	fi
 	systemctl enable --now xgbackup-query.service || true
 	systemctl try-restart xgbackup-query.service || true
+	systemctl enable --now smbd || true
+	systemctl enable --now xgbackup-web.service || true
 	systemctl try-restart xgbackup-web.service || true
 fi
 exit 0

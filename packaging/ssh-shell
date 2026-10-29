@@ -1,0 +1,18 @@
+#!/bin/sh
+# Login shell for a backup account, inside its chroot.
+# SFTP is the sshd subsystem and does not use this shell.
+# rsync is allowed only into /drop.
+cmd=$SSH_ORIGINAL_COMMAND
+if [ -z "$cmd" ] && [ "$1" = "-c" ]; then
+	cmd=$2
+fi
+case "$cmd" in
+  rsync\ --server*)
+	export SSH_ORIGINAL_COMMAND="$cmd"
+	exec /usr/bin/rrsync /drop
+	;;
+  *)
+	echo "command not allowed" >&2
+	exit 1
+	;;
+esac

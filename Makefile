@@ -1,4 +1,4 @@
-VERSION := 0.6.0
+VERSION := 0.7.0
 STAGE := packaging/out/stage
 DESTDIR ?=
 
@@ -28,8 +28,11 @@ install: build
 	install -m 644 packaging/systemd/xgbackup-web.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-query.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-menu.service $(DESTDIR)/usr/lib/systemd/system/
+	install -d $(DESTDIR)/usr/lib/xgbackup $(DESTDIR)/etc/sudoers.d
+	install -m 755 packaging/ssh-shell $(DESTDIR)/usr/lib/xgbackup/ssh-shell
+	install -m 440 packaging/sudoers $(DESTDIR)/etc/sudoers.d/xgbackup
 	install -d $(DESTDIR)/usr/share/doc/xgbackup
-	install -m 644 README.md LICENSE docs/install.md docs/status.md docs/restore.md docs/vpn-offsite.md docs/hardening.md docs/monitor-contract.md docs/ui.md $(DESTDIR)/usr/share/doc/xgbackup/
+	install -m 644 README.md LICENSE docs/install.md docs/commands.md docs/status.md docs/restore.md docs/vpn-offsite.md docs/hardening.md docs/monitor-contract.md docs/ui.md $(DESTDIR)/usr/share/doc/xgbackup/
 
 stage: build
 	rm -rf $(STAGE)

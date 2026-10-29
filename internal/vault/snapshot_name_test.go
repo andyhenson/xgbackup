@@ -13,14 +13,14 @@ func TestSnapshotName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if daily != "daily-20261012" {
+	if daily != "snap-20261012" {
 		t.Fatalf("daily %s", daily)
 	}
 	hourly, err := snapshotName("hourly", when)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hourly != "hourly-20261012T23" {
+	if hourly != "snap-20261012T23" {
 		t.Fatalf("hourly %s", hourly)
 	}
 	for _, schedule := range []string{"weekly", "monthly", "yearly"} {
@@ -28,7 +28,7 @@ func TestSnapshotName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != schedule+"-20261012" {
+		if got != "snap-20261012" {
 			t.Fatalf("%s -> %s", schedule, got)
 		}
 	}

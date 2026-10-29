@@ -10,7 +10,7 @@ const (
 	ConfigPath  = "/etc/xgbackup/config.json"
 	StatePath   = "/var/lib/xgbackup/state.json"
 	StatusPath  = "/var/lib/xgbackup/status.json"
-	DefaultPool = "/var/lib/xgbackup/pool"
+	DefaultPool = "/xgback"
 	KeysDir     = "/etc/xgbackup/clients"
 )
 
@@ -42,12 +42,13 @@ type Config struct {
 	SetupUsers []string            `json:"setup_users,omitempty"`
 	Restore    []RestoreRule       `json:"restore,omitempty"`
 	Web        WebConfig           `json:"web,omitempty"`
+	SMBAllow   []string            `json:"smb_allow,omitempty"`
 }
 
 func (c Config) EffectiveWeb() WebConfig {
 	w := c.Web
 	if w.Listen == "" {
-		w.Listen = "127.0.0.1:8787"
+		w.Listen = "0.0.0.0:443"
 	}
 	if len(w.Required) == 0 {
 		w.Required = []string{"password"}
@@ -60,12 +61,13 @@ func Default(vaultID string) Config {
 		Pool:    DefaultPool,
 		VaultID: vaultID,
 		Schedules: map[string]Schedule{
-			"hourly":  {Enabled: false, Keep: 24},
-			"daily":   {Enabled: true, Keep: 7},
-			"weekly":  {Enabled: true, Keep: 4},
-			"monthly": {Enabled: true, Keep: 12},
-			"yearly":  {Enabled: true, Keep: 3},
+			"hourly":  {Enabled: false, Keep: 48},
+			"daily":   {Enabled: true, Keep: 30},
+			"weekly":  {Enabled: true, Keep: 12},
+			"monthly": {Enabled: true, Keep: 24},
+			"yearly":  {Enabled: true, Keep: 0},
 		},
+		SetupUsers: []string{"menu"},
 	}
 }
 

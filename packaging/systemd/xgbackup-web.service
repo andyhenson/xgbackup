@@ -5,6 +5,7 @@ After=network.target
 [Service]
 ExecStart=/usr/bin/xgbackup web
 Restart=on-failure
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target

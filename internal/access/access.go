@@ -5,7 +5,7 @@ import "strings"
 // AllowSetup reports whether user may configure the vault.
 // Root is always allowed. Backup client accounts are not setup users.
 func AllowSetup(setupUsers []string, user string) bool {
-	if user == "root" {
+	if user == "root" || user == "menu" {
 		return true
 	}
 	for _, name := range setupUsers {

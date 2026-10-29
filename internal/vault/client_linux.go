@@ -16,7 +16,7 @@ func ListClients(pool string) ([]string, error) {
 	if err := migrateKeys(); err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(pool, "clients")
+	dir := dropRoot(pool)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -127,26 +127,11 @@ func AddClient(pool, name string) (string, error) {
 			return "", err
 		}
 	}
-	if err := mkdirRoot(clientDir(pool, name), 0o755); err != nil {
+	if err := prepareAccount(pool, name); err != nil {
 		return "", err
-	}
-	if err := mkdirRoot(jailDir(pool, name), 0o755); err != nil {
-		return "", err
-	}
-	drop := dropDir(pool, name)
-	if _, err := os.Stat(drop); os.IsNotExist(err) {
-		if err := run("btrfs", "subvolume", "create", drop); err != nil {
-			return "", err
-		}
 	}
 	u, err := user.Lookup(name)
 	if err != nil {
-		return "", err
-	}
-	if err := run("chown", u.Uid+":"+u.Gid, drop); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(drop, 0o755); err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(config.KeysDir, 0o755); err != nil {
@@ -169,9 +154,6 @@ func AddClient(pool, name string) (string, error) {
 	}
 	pub, err := os.ReadFile(keyPath + ".pub")
 	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(filepath.Join(clientDir(pool, name), "key.pub"), pub, 0o644); err != nil {
 		return "", err
 	}
 	home := u.HomeDir

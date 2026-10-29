@@ -1,11 +1,11 @@
 Package: xgbackup
-Version: 0.6.0-1
+Version: 0.7.0-1
 Section: admin
 Priority: optional
 Architecture: amd64
-Depends: btrfs-progs, openssh-server, whiptail
+Depends: btrfs-progs, openssh-server, whiptail, rsync, sudo, nftables, samba
 Maintainer: Andy Henson <xgbackup@localhost>
 Description: Linux backup vault
- Clients push into per-client drop areas. The vault keeps read-only
- btrfs snapshots on hourly (optional), daily, weekly, monthly, and yearly
- schedules. Everyday client keys cannot delete snapshot history.
+ Accounts push with rsync or Samba into /xgback/drop. The vault keeps one
+ read-only btrfs snapshot of that tree. Daily, weekly, monthly, and yearly
+ are retention tiers. The web UI listens on HTTPS port 443.

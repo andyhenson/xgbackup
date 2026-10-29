@@ -8,15 +8,15 @@ The command prints the vault id, free space, and the last snapshot for each clie
 
 Snapshot timers call `xgbackup snapshot`, which updates the same file. A client that has never had a successful snapshot is reported with `last_snapshot_ok` false and `last_error` set to `no snapshot yet`.
 
-Schedules:
+Schedules on a new vault. An existing `config.json` keeps the counts already saved in it. Change them there. There is no separate command for the counts. See [commands.md](commands.md).
 
 | Schedule | Default | Keep |
 |----------|---------|------|
-| hourly | off | 24 |
-| daily | on | 7 |
-| weekly | on | 4 |
-| monthly | on | 12 |
-| yearly | on | 3 |
+| hourly | off | 48 |
+| daily | on | 30 |
+| weekly | on | 12 Sundays |
+| monthly | on | 24 dated the 1st |
+| yearly | on | every 1 January (`keep` 0 keeps them all) |
 
 Run one schedule by hand:
 

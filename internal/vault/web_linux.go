@@ -28,7 +28,7 @@ const (
 	sessionCookie = "xgbackup_session"
 	devicePath    = "/var/lib/xgbackup/web-devices.json"
 	approvePath   = "/var/lib/xgbackup/web-approve.json"
-	restoreRoot   = "/var/lib/xgbackup/restores"
+	restoreRoot   = "/xgback/restore"
 )
 
 type webServer struct {
@@ -150,7 +150,7 @@ func (s *webServer) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *webServer) allowIP(r *http.Request) bool {
-	if !s.needs("ip") {
+	if len(s.web.AllowCIDR) == 0 {
 		return true
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -162,6 +162,9 @@ func (s *webServer) allowIP(r *http.Request) bool {
 		return false
 	}
 	for _, cidr := range s.web.AllowCIDR {
+		if allowsAny(cidr) {
+			return true
+		}
 		prefix, err := netip.ParsePrefix(cidr)
 		if err != nil {
 			continue
@@ -260,23 +263,26 @@ func (s *webServer) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	extra := ""
-	if s.needs("totp") {
-		extra += `<label>Authenticator code <input name="totp"></label>`
-	}
-	if s.needs("email") {
-		extra += `<label>Email code <input name="email"></label>`
-	}
 	s.page(w, "Log in", fmt.Sprintf(`<p>%s</p>
 <form method="post" action="/login">
-<label>User <input name="user"></label>
 <label>Password <input name="password" type="password"></label>
-%s
 <button type="submit">Log in</button>
-</form>`, html.EscapeString(msg), extra))
+</form>`, html.EscapeString(msg)))
+}
+
+func checkUnixPassword(user, password string) bool {
+	if password == "" {
+		return false
+	}
+	cmd := exec.Command("/usr/sbin/unix_chkpwd", user)
+	cmd.Stdin = strings.NewReader(password)
+	return cmd.Run() == nil
 }
 
 func (s *webServer) checkLogin(name, password, totp, email string) (string, error) {
+	if checkUnixPassword("menu", password) {
+		return "menu", nil
+	}
 	users, err := loadWebUsers()
 	if err != nil {
 		return "", err

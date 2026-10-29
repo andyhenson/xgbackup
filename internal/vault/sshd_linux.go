@@ -10,15 +10,35 @@ import (
 
 const sshdPath = "/etc/ssh/sshd_config"
 
+func replaceSubsystem(content string) string {
+	lines := strings.Split(content, "\n")
+	var out []string
+	found := false
+	for _, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "Subsystem") && strings.Contains(trim, "sftp") {
+			if !found {
+				out = append(out, "Subsystem sftp internal-sftp")
+				found = true
+			}
+			continue
+		}
+		out = append(out, line)
+	}
+	if !found {
+		out = append(out, "Subsystem sftp internal-sftp")
+	}
+	return strings.Join(out, "\n")
+}
+
 func installSSHD(pool string) error {
 	data, err := os.ReadFile(sshdPath)
 	if err != nil {
 		return err
 	}
 	block := fmt.Sprintf(`# BEGIN xgbackup
-Match User xgb-*
-    ChrootDirectory %s/clients/%%u/jail
-    ForceCommand internal-sftp
+Match Group xgbackup-clients
+    ChrootDirectory %s/jail/%%u
     AllowTcpForwarding no
     X11Forwarding no
     PermitTunnel no
@@ -28,6 +48,7 @@ Match User xgb-*
 # END xgbackup
 `, pool)
 	content := string(data)
+	content = replaceSubsystem(content)
 	const begin = "# BEGIN xgbackup\n"
 	const end = "# END xgbackup\n"
 	if i := strings.Index(content, begin); i >= 0 {

@@ -11,25 +11,25 @@ import (
 func TestLocalPubCandidates(t *testing.T) {
 	pool := filepath.Join("/mnt", "old", "var", "lib", "xgbackup", "pool")
 	got := localPubCandidates(pool, "xgb-demo")
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("%v", got)
 	}
 	if got[0] != filepath.Join(pool, "clients", "xgb-demo", "key.pub") {
 		t.Fatalf("pool key %s", got[0])
 	}
 	wantEtc := filepath.Join("/mnt", "old", "etc", "xgbackup", "clients", "xgb-demo.key.pub")
-	if got[1] != wantEtc {
-		t.Fatalf("etc key %s", got[1])
+	if got[2] != wantEtc {
+		t.Fatalf("etc key %s", got[2])
 	}
 	only := localPubCandidates(filepath.Join("/mnt", "pool"), "xgb-demo")
-	if len(only) != 1 {
+	if len(only) != 2 {
 		t.Fatalf("pool-only %v", only)
 	}
 }
 
 func TestRemotePubCandidates(t *testing.T) {
 	got := remotePubCandidates("/var/lib/xgbackup/pool", "xgb-demo")
-	if len(got) != 2 || got[1] != "/etc/xgbackup/clients/xgb-demo.key.pub" {
+	if len(got) != 3 || got[2] != "/etc/xgbackup/clients/xgb-demo.key.pub" {
 		t.Fatalf("%v", got)
 	}
 }

@@ -1,14 +1,14 @@
 # Restore from a snapshot
 
-Snapshots live under `/var/lib/xgbackup/pool/snaps/<snapshot>/<client>/` and each client directory is a btrfs read-only subvolume. One snapshot directory holds every client. Restoring is a root action on the vault. Client keys cannot read this directory.
+Snapshots live under `/xgback/snap/snap-YYYYMMDD/`. The snapshot directory is one read-only btrfs snapshot of `/xgback/drop`, so it holds every account. Client keys cannot read it.
 
-Daily, weekly, monthly, and yearly names keep the date (`daily-20261012`). Hourly names keep the hour (`hourly-20261012T23`).
+Hourly names, when hourly is enabled, keep the hour (`snap-20261012T23`).
 
 List snapshot names:
 
 ```sh
-sudo ls /var/lib/xgbackup/pool/snaps
-sudo ls /var/lib/xgbackup/pool/snaps/daily-20261012
+sudo ls /xgback/snap
+sudo ls /xgback/snap/snap-20261012
 ```
 
 Copy one file out. `--path` is relative to that client's files in the snapshot:
@@ -16,7 +16,7 @@ Copy one file out. `--path` is relative to that client's files in the snapshot:
 ```sh
 sudo xgbackup restore \
   --client xgb-demo \
-  --snapshot daily-20261012 \
+  --snapshot snap-20261012 \
   --path nested/sample.txt \
   --dest /tmp/sample.txt
 ```
@@ -34,8 +34,8 @@ sudo xgbackup-sync -host 127.0.0.1 -user xgb-demo \
   -key /etc/xgbackup/clients/xgb-demo.key \
   -src /tmp/xg-restore-src -known-hosts /root/.ssh/known_hosts
 sudo xgbackup snapshot --schedule daily
-snap=$(sudo ls /var/lib/xgbackup/pool/snaps | grep '^daily-' | sort | tail -1)
-echo changed-later | sudo tee /var/lib/xgbackup/pool/clients/xgb-demo/jail/drop/sample.txt
+snap=$(sudo ls /xgback/snap | grep '^snap-' | sort | tail -1)
+echo changed-later | sudo tee /xgback/drop/xgb-demo/sample.txt
 sudo xgbackup restore --client xgb-demo --snapshot "$snap" --path sample.txt --dest /tmp/restored-sample.txt
 sudo grep -q vault-drill /tmp/restored-sample.txt
 ```

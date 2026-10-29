@@ -9,29 +9,34 @@ import (
 	"regexp"
 )
 
-var clientName = regexp.MustCompile(`^xgb-[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$`)
+// Account names are Linux user names. xgb-demo and other short lowercase names both fit.
+var clientName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
 func validateClient(name string) error {
 	if !clientName.MatchString(name) {
-		return fmt.Errorf("client name must look like xgb-demo (lowercase, start with xgb-)")
+		return fmt.Errorf("account name must be lowercase, for example xgb-demo")
+	}
+	switch name {
+	case "root", "admin", "menu", "xgbackup":
+		return fmt.Errorf("account name %s is reserved", name)
 	}
 	return nil
 }
 
-func clientDir(pool, name string) string {
-	return filepath.Join(pool, "clients", name)
-}
-
-func jailDir(pool, name string) string {
-	return filepath.Join(clientDir(pool, name), "jail")
+func dropRoot(pool string) string {
+	return filepath.Join(pool, "drop")
 }
 
 func dropDir(pool, name string) string {
-	return filepath.Join(jailDir(pool, name), "drop")
+	return filepath.Join(dropRoot(pool), name)
+}
+
+func jailDir(pool, name string) string {
+	return filepath.Join(pool, "jail", name)
 }
 
 func snapsRoot(pool string) string {
-	return filepath.Join(pool, "snaps")
+	return filepath.Join(pool, "snap")
 }
 
 func snapshotTree(pool, snap string) string {
@@ -40,6 +45,10 @@ func snapshotTree(pool, snap string) string {
 
 func clientSnapDir(pool, snap, client string) string {
 	return filepath.Join(snapshotTree(pool, snap), client)
+}
+
+func restoreDir(pool string) string {
+	return filepath.Join(pool, "restore")
 }
 
 func mkdirRoot(path string, mode os.FileMode) error {

@@ -1,0 +1,1 @@
+%xgbackup ALL=(root) NOPASSWD: /usr/bin/xgbackup

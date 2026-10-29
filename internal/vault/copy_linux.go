@@ -209,10 +209,8 @@ func remoteHostKey(src CopySource) (fingerprint string, needAccept bool, err err
 
 func openPull(src CopySource) (*pull, error) {
 	if strings.TrimSpace(src.From) != "" {
-		clients := filepath.Join(src.From, "clients")
-		st, err := os.Stat(clients)
-		if err != nil || !st.IsDir() {
-			return nil, fmt.Errorf("pool %s has no clients directory", src.From)
+		if !isDir(filepath.Join(src.From, "drop")) && !isDir(filepath.Join(src.From, "clients")) {
+			return nil, fmt.Errorf("pool %s has no drop or clients directory", src.From)
 		}
 		return &pull{local: src.From}, nil
 	}
@@ -256,45 +254,86 @@ func openPull(src CopySource) (*pull, error) {
 func (p *pull) clients() ([]string, error) {
 	var names []string
 	if p.local != "" {
-		entries, err := os.ReadDir(filepath.Join(p.local, "clients"))
+		found, err := localAccountNames(p.local)
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if err := validateClient(name); err != nil {
-				continue
-			}
-			drop := filepath.Join(p.local, "clients", name, "jail", "drop")
-			st, err := os.Stat(drop)
-			if err == nil && st.IsDir() {
-				names = append(names, name)
-			}
-		}
+		names = found
 	} else {
-		entries, err := p.sftp.ReadDir(path.Join(p.remote, "clients"))
+		found, err := remoteAccountNames(p)
 		if err != nil {
-			return nil, fmt.Errorf("remote clients: %w", err)
+			return nil, err
 		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if err := validateClient(name); err != nil {
-				continue
-			}
-			drop := path.Join(p.remote, "clients", name, "jail", "drop")
-			st, err := p.sftp.Stat(drop)
-			if err == nil && st.IsDir() {
-				names = append(names, name)
-			}
-		}
+		names = found
 	}
 	sort.Strings(names)
+	return names, nil
+}
+
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
+}
+
+func localAccountNames(root string) ([]string, error) {
+	if isDir(filepath.Join(root, "drop")) {
+		return accountNamesIn(filepath.Join(root, "drop"), func(name string) bool {
+			return isDir(filepath.Join(root, "drop", name))
+		})
+	}
+	return accountNamesIn(filepath.Join(root, "clients"), func(name string) bool {
+		return isDir(filepath.Join(root, "clients", name, "jail", "drop"))
+	})
+}
+
+func accountNamesIn(dir string, ok func(string) bool) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if err := validateClient(name); err != nil || !ok(name) {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+func remoteAccountNames(p *pull) ([]string, error) {
+	drop := path.Join(p.remote, "drop")
+	if st, err := p.sftp.Stat(drop); err == nil && st.IsDir() {
+		entries, err := p.sftp.ReadDir(drop)
+		if err != nil {
+			return nil, err
+		}
+		var names []string
+		for _, e := range entries {
+			if e.IsDir() && validateClient(e.Name()) == nil {
+				names = append(names, e.Name())
+			}
+		}
+		return names, nil
+	}
+	entries, err := p.sftp.ReadDir(path.Join(p.remote, "clients"))
+	if err != nil {
+		return nil, fmt.Errorf("remote clients: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() || validateClient(e.Name()) != nil {
+			continue
+		}
+		st, err := p.sftp.Stat(path.Join(p.remote, "clients", e.Name(), "jail", "drop"))
+		if err == nil && st.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
 	return names, nil
 }
 
@@ -332,36 +371,50 @@ func (p *pull) publicKey(name string) ([]byte, error) {
 }
 
 func localPubCandidates(pool, name string) []string {
-	out := []string{filepath.Join(pool, "clients", name, "key.pub")}
-	suffix := filepath.Join("var", "lib", "xgbackup", "pool")
+	out := []string{
+		filepath.Join(pool, "clients", name, "key.pub"),
+		filepath.Join(pool, "drop", name, "key.pub"),
+	}
 	clean := filepath.Clean(pool)
-	if strings.HasSuffix(clean, suffix) {
-		root := strings.TrimSuffix(clean, suffix)
-		out = append(out, filepath.Join(root, "etc", "xgbackup", "clients", name+".key.pub"))
+	for _, suffix := range []string{string(filepath.Separator) + "xgback", filepath.Join("var", "lib", "xgbackup", "pool")} {
+		if strings.HasSuffix(clean, suffix) {
+			root := strings.TrimSuffix(clean, suffix)
+			out = append(out, filepath.Join(root, "etc", "xgbackup", "clients", name+".key.pub"))
+		}
 	}
 	return out
 }
 
 func remotePubCandidates(pool, name string) []string {
 	pool = path.Clean(pool)
-	out := []string{path.Join(pool, "clients", name, "key.pub")}
-	const suffix = "/var/lib/xgbackup/pool"
-	if strings.HasSuffix(pool, suffix) {
-		root := strings.TrimSuffix(pool, suffix)
-		if root == "" {
-			root = "/"
+	out := []string{
+		path.Join(pool, "clients", name, "key.pub"),
+		path.Join(pool, "drop", name, "key.pub"),
+	}
+	for _, suffix := range []string{"/xgback", "/var/lib/xgbackup/pool"} {
+		if strings.HasSuffix(pool, suffix) {
+			root := strings.TrimSuffix(pool, suffix)
+			if root == "" {
+				root = "/"
+			}
+			out = append(out, path.Join(root, "etc/xgbackup/clients", name+".key.pub"))
 		}
-		out = append(out, path.Join(root, "etc/xgbackup/clients", name+".key.pub"))
 	}
 	return out
 }
 
 func (p *pull) mirror(name, destDrop string) error {
 	if p.local != "" {
-		src := filepath.Join(p.local, "clients", name, "jail", "drop")
+		src := filepath.Join(p.local, "drop", name)
+		if !isDir(src) {
+			src = filepath.Join(p.local, "clients", name, "jail", "drop")
+		}
 		return mirrorTree(src, destDrop)
 	}
-	src := path.Join(p.remote, "clients", name, "jail", "drop")
+	src := path.Join(p.remote, "drop", name)
+	if st, err := p.sftp.Stat(src); err != nil || !st.IsDir() {
+		src = path.Join(p.remote, "clients", name, "jail", "drop")
+	}
 	return mirrorRemote(p.sftp, src, destDrop)
 }
 
@@ -382,28 +435,11 @@ func ensureClient(pool, name string, pub []byte) error {
 			return err
 		}
 	}
-	if err := mkdirRoot(clientDir(pool, name), 0o755); err != nil {
-		return err
-	}
-	if err := mkdirRoot(jailDir(pool, name), 0o755); err != nil {
-		return err
-	}
-	drop := dropDir(pool, name)
-	if _, err := os.Stat(drop); os.IsNotExist(err) {
-		if err := run("btrfs", "subvolume", "create", drop); err != nil {
-			return err
-		}
-	} else if err != nil {
+	if err := prepareAccount(pool, name); err != nil {
 		return err
 	}
 	u, err := user.Lookup(name)
 	if err != nil {
-		return err
-	}
-	if err := run("chown", u.Uid+":"+u.Gid, drop); err != nil {
-		return err
-	}
-	if err := os.Chmod(drop, 0o755); err != nil {
 		return err
 	}
 	pub = bytes.TrimSpace(pub)
@@ -418,9 +454,6 @@ func ensureClient(pool, name string, pub []byte) error {
 		return err
 	}
 	if err := os.WriteFile(keyFile(name)+".pub", pub, 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(clientDir(pool, name), "key.pub"), pub, 0o644); err != nil {
 		return err
 	}
 	sshDir := filepath.Join(u.HomeDir, ".ssh")

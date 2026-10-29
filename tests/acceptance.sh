@@ -5,9 +5,8 @@ set -eu
 
 KEY=/etc/xgbackup/clients/xgb-demo.key
 OLD=/etc/xgbackup/clients/xgb-demo/id_ed25519
-POOL=/var/lib/xgbackup/pool/clients/xgb-demo
-DROP=$POOL/jail/drop
-SNAPS=/var/lib/xgbackup/pool/snaps
+DROP=/xgback/drop/xgb-demo
+SNAPS=/xgback/snap
 KNOWN=/tmp/xg-known-hosts
 SRC=/tmp/xg-src
 
@@ -54,10 +53,10 @@ printf '%s\n' "$out" | grep -q 'deleted=[1-9]'
 test ! -f "$DROP/extra.txt"
 
 xgbackup snapshot --schedule daily
-snap=$(ls "$SNAPS" | grep '^daily-' | sort | tail -n 1)
+snap=$(ls "$SNAPS" | grep -E '^snap-[0-9]{8}$' | sort | tail -n 1)
 test -n "$snap"
-printf '%s\n' "$snap" | grep -Eq '^daily-[0-9]{8}$'
-prop=$(btrfs property get "$SNAPS/$snap/xgb-demo" ro)
+printf '%s\n' "$snap" | grep -Eq '^snap-[0-9]{8}$'
+prop=$(btrfs property get "$SNAPS/$snap" ro)
 printf '%s\n' "$prop" | grep -q 'ro=true'
 if sh -c 'printf "%s\n" nope > "$1"' sh "$SNAPS/$snap/xgb-demo/nested/sample.txt" >/dev/null 2>&1; then
 	echo "snapshot is writable" >&2
@@ -92,9 +91,9 @@ if ssh -i "$KEY" -o BatchMode=yes -o IdentitiesOnly=yes \
 fi
 test -d "$SNAPS/$snap"
 
-before=$(ls "$SNAPS" | grep -c '^daily-' || true)
+before=$(ls "$SNAPS" | grep -Ec '^snap-[0-9]{8}$' || true)
 xgbackup snapshot --schedule daily
-after=$(ls "$SNAPS" | grep -c '^daily-' || true)
+after=$(ls "$SNAPS" | grep -Ec '^snap-[0-9]{8}$' || true)
 test "$before" = "$after"
 
 ssh-keygen -t ed25519 -N "" -f /tmp/xg-badkey -q
@@ -130,7 +129,7 @@ for target in sleep.target suspend.target hibernate.target hybrid-sleep.target; 
 	printf '%s\n' "$state" | grep -q masked
 done
 
-xgbackup ls | grep -q '^daily-'
+xgbackup ls | grep -q "^$snap"
 xgbackup ls --snapshot "$snap" --client xgb-demo --path nested | grep -q 'sample.txt'
 rm -rf /tmp/xg-restore-all
 xgbackup restore --client xgb-demo --snapshot "$snap" --path . --dest /tmp/xg-restore-all
@@ -149,23 +148,20 @@ if xgbackup copy --from /tmp/xg-srcpool >/tmp/xg-copy-dry.out 2>&1; then
 	exit 1
 fi
 grep -q 'pass --yes' /tmp/xg-copy-dry.out
-if [ -d /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop ]; then
-	btrfs subvolume delete /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop
-fi
-rm -rf /var/lib/xgbackup/pool/clients/xgb-copy
+rm -rf /xgback/drop/xgb-copy /xgback/jail/xgb-copy
 if id xgb-copy >/dev/null 2>&1; then
 	userdel -r xgb-copy
 fi
-test ! -d /var/lib/xgbackup/pool/clients/xgb-copy
+test ! -d /xgback/drop/xgb-copy
 xgbackup copy --from /tmp/xg-srcpool --yes
-test -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/nested/a.txt
-test ! -d /var/lib/xgbackup/pool/snaps/daily-old
+test -f /xgback/drop/xgb-copy/nested/a.txt
+test ! -d /xgback/snap/daily-old
 grep -q . /home/xgb-copy/.ssh/authorized_keys
 printf 'newer\n' > /tmp/xg-srcpool/clients/xgb-copy/jail/drop/b.txt
 rm -f /tmp/xg-srcpool/clients/xgb-copy/jail/drop/nested/a.txt
 xgbackup copy --from /tmp/xg-srcpool --yes
-test ! -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/nested/a.txt
-test -f /var/lib/xgbackup/pool/clients/xgb-copy/jail/drop/b.txt
+test ! -f /xgback/drop/xgb-copy/nested/a.txt
+test -f /xgback/drop/xgb-copy/b.txt
 test -f "$SNAPS/$snap/xgb-demo/nested/sample.txt"
 
 rm -rf /tmp/xg-cloud-git
@@ -179,7 +175,7 @@ git -C /tmp/xg-cloud-git commit -m first
 xgbackup cloud remove mirror >/dev/null 2>&1 || true
 xgbackup cloud add git --name mirror --url /tmp/xg-cloud-git
 xgbackup cloud run --name mirror
-MIRROR=/var/lib/xgbackup/pool/clients/xgb-cloud/jail/drop/mirror.git
+MIRROR=/xgback/drop/xgb-cloud/mirror.git
 test -f "$MIRROR/HEAD"
 want=$(git -C /tmp/xg-cloud-git rev-parse HEAD)
 got=$(git --git-dir "$MIRROR" rev-parse HEAD)
@@ -229,7 +225,7 @@ fi
 xgbackup cloud remove files >/dev/null 2>&1 || true
 xgbackup cloud add rclone --name files --device localtest --path /tmp/xg-cloud-files
 xgbackup cloud run --name files
-DROP=/var/lib/xgbackup/pool/clients/xgb-cloud/jail/drop/files
+DROP=/xgback/drop/xgb-cloud/files
 test -f "$DROP/a.txt"
 rm -f /tmp/xg-cloud-files/a.txt
 printf 'b\n' > /tmp/xg-cloud-files/b.txt

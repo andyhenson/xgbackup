@@ -8,13 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-
-	"github.com/xgbackup/xgbackup/internal/config"
 )
 
-// Menu is the whiptail console. A logged-in user can look at the vault
-// without becoming root. Restore and snapshots stay off this menu:
-// snapshots are taken by the timers, and a restore is done on another machine.
+// Menu is the login shell for the menu user. It only sets this machine's
+// address and which machines may open the web UI.
 func Menu() error {
 	if _, err := exec.LookPath("whiptail"); err != nil {
 		return fmt.Errorf("whiptail is not installed")
@@ -28,12 +25,8 @@ func Menu() error {
 	}
 	for {
 		choice, err := whiptail("XG Backup", "Choose", []string{
-			"status", "Show vault status",
-			"ls", "List snapshots",
-			"browse", "Browse files in a snapshot",
-			"web", "Configure the web UI",
-			"copy", "Copy another vault",
-			"cloud", "Cloud sources",
+			"address", "This machine's IP address",
+			"web", "Which machines may open the web UI",
 			"quit", "Leave the menu",
 		})
 		if err != nil || choice == "" || choice == "quit" {
@@ -47,49 +40,42 @@ func Menu() error {
 }
 
 func menuAct(choice string) error {
-	cfg, err := config.Load(config.ConfigPath)
-	if err != nil {
-		return err
-	}
 	switch choice {
-	case "status":
-		if os.Geteuid() != 0 {
-			text, err := queryStatusText()
-			if err != nil {
-				return err
-			}
-			whiptailMsg("Status", text)
-			return nil
-		}
-		text, err := statusText(cfg)
-		if err != nil {
-			return err
-		}
-		whiptailMsg("Status", text)
-		fmt.Print(text)
-		return nil
-	case "ls":
-		names, err := menuNames(cfg.Pool, "", "", "")
-		if err != nil {
-			return err
-		}
-		if len(names) == 0 {
-			whiptailMsg("Snapshots", "no snapshots")
-			return nil
-		}
-		whiptailMsg("Snapshots", strings.Join(names, "\n"))
-		return nil
-	case "browse":
-		return menuBrowse(cfg.Pool)
+	case "address":
+		return menuAddress()
 	case "web":
 		return menuWeb()
-	case "copy":
-		return menuCopy(cfg)
-	case "cloud":
-		return menuCloud()
 	default:
 		return nil
 	}
+}
+
+func menuAddress() error {
+	addr, err := whiptailInput("IP address, for example 10.4.1.33")
+	if err != nil || addr == "" {
+		return err
+	}
+	prefix, err := whiptailInputDefault("Prefix length", "24")
+	if err != nil || prefix == "" {
+		return err
+	}
+	gateway, err := whiptailInput("Gateway")
+	if err != nil || gateway == "" {
+		return err
+	}
+	dns, err := whiptailInput("DNS server")
+	if err != nil || dns == "" {
+		return err
+	}
+	if os.Geteuid() == 0 {
+		if err := SetAddress(addr, prefix, gateway, dns); err != nil {
+			return err
+		}
+	} else if err := sudoRun("net", "set", "--address", addr, "--prefix", prefix, "--gateway", gateway, "--dns", dns); err != nil {
+		return err
+	}
+	whiptailMsg("Address", "The address is saved.")
+	return nil
 }
 
 func menuNames(pool, snapshot, client, rel string) ([]string, error) {
@@ -152,59 +138,41 @@ func menuBrowse(pool string) error {
 }
 
 func menuWeb() error {
-	listen, err := whiptailInputDefault("HTTPS listen address. This is reachable without WireGuard.", "0.0.0.0:8787")
-	if err != nil || listen == "" {
+	raw, err := whiptailInputDefault("Addresses and networks that may open the web UI. Leave any to allow every machine.", "any")
+	if err != nil || raw == "" {
 		return err
 	}
-	checks, err := whiptailChecks()
-	if err != nil || checks == nil {
+	if os.Geteuid() == 0 {
+		if err := SetWebAllow(splitNets(raw)); err != nil {
+			return err
+		}
+	} else if err := sudoRun("web", "allow", raw); err != nil {
 		return err
+	}
+	whiptailMsg("Web", "The web UI is https:// this machine's address, on port 443.")
+	return nil
+}
+
+func splitNets(raw string) []string {
+	if strings.EqualFold(strings.TrimSpace(raw), "any") {
+		return nil
 	}
 	var cidrs []string
-	for _, name := range checks {
-		if name == "ip" {
-			raw, err := whiptailInput("Allowed networks, comma-separated, for example 10.4.1.0/24")
-			if err != nil || raw == "" {
-				return err
-			}
-			for _, item := range strings.Split(raw, ",") {
-				item = strings.TrimSpace(item)
-				if item != "" {
-					cidrs = append(cidrs, item)
-				}
-			}
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			cidrs = append(cidrs, item)
 		}
 	}
-	user, err := whiptailInput("Web user name")
-	if err != nil || user == "" {
-		return err
-	}
-	email := ""
-	for _, name := range checks {
-		if name == "email" {
-			email, err = whiptailInput("Email address for " + user)
-			if err != nil || email == "" {
-				return err
-			}
-		}
-	}
-	password, err := whiptailPassword("Password for " + user)
-	if err != nil || password == "" {
-		return err
-	}
-	setup := webSetup{
-		Listen:    listen,
-		Required:  checks,
-		AllowCIDR: cidrs,
-		User:      user,
-		Password:  password,
-		Email:     email,
-	}
-	if err := queryJSON("POST", "/web/setup", setup, nil); err != nil {
-		return err
-	}
-	whiptailMsg("Web", "The web UI is https://"+listen+"/.\nThe console menu and the web service are enabled.\nThe certificate is created on this machine.")
-	return nil
+	return cidrs
+}
+
+func sudoRun(args ...string) error {
+	cmd := exec.Command("sudo", append([]string{"-n", "/usr/bin/xgbackup"}, args...)...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
 }
 
 func pick(title string, names []string) (string, error) {

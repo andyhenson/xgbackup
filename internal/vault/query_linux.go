@@ -170,7 +170,7 @@ func applyWebSetup(actor string, setup webSetup) error {
 	}
 	listen := strings.TrimSpace(setup.Listen)
 	if listen == "" {
-		listen = "0.0.0.0:8787"
+		listen = "0.0.0.0:443"
 	}
 	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return fmt.Errorf("listen address must be host:port")

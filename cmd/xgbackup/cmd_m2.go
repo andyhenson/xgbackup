@@ -5,6 +5,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"strings"
 
 	"github.com/xgbackup/xgbackup/internal/config"
 	"github.com/xgbackup/xgbackup/internal/vault"
@@ -69,6 +70,11 @@ func cmdWeb(args []string) error {
 		return vault.Web()
 	}
 	switch args[0] {
+	case "allow":
+		if len(args) != 2 {
+			return fmt.Errorf("web allow any|CIDR[,CIDR]")
+		}
+		return vault.SetWebAllow(splitAllow(args[1]))
 	case "approve":
 		return vault.ApproveWeb()
 	case "totp":
@@ -95,8 +101,25 @@ func cmdWeb(args []string) error {
 }
 
 func cmdSmb(args []string) error {
+	if len(args) == 2 && args[0] == "allow" {
+		return vault.SetSMBAllow(splitAllow(args[1]))
+	}
 	if len(args) != 1 || args[0] != "sync" {
-		return fmt.Errorf("smb sync")
+		return fmt.Errorf("smb sync, or smb allow any|CIDR[,CIDR]")
 	}
 	return vault.SyncSamba()
+}
+
+func splitAllow(raw string) []string {
+	if raw == "any" {
+		return nil
+	}
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" && item != "any" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

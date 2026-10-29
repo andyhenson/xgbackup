@@ -57,10 +57,21 @@ func Init(device string) error {
 	default:
 		return fmt.Errorf("refusing to format %s: existing filesystem %s", dev, fsType)
 	}
-	if err := mkdirRoot(pool+"/clients", 0o755); err != nil {
+	if _, err := os.Stat(dropRoot(pool)); os.IsNotExist(err) {
+		if err := run("btrfs", "subvolume", "create", dropRoot(pool)); err != nil {
+			return err
+		}
+	}
+	if err := os.Chmod(dropRoot(pool), 0o711); err != nil {
 		return err
 	}
-	if err := mkdirRoot(pool+"/snaps", 0o700); err != nil {
+	if err := mkdirRoot(snapsRoot(pool), 0o750); err != nil {
+		return err
+	}
+	if err := mkdirRoot(restoreDir(pool), 0o755); err != nil {
+		return err
+	}
+	if err := mkdirRoot(pool+"/jail", 0o755); err != nil {
 		return err
 	}
 	cfg, err := config.Load(config.ConfigPath)
@@ -118,7 +129,7 @@ func mountPool(dev, pool string) error {
 	if err != nil {
 		return err
 	}
-	if strings.Contains(string(fstab), pool) {
+	if fstabHasMount(string(fstab), pool) {
 		return nil
 	}
 	f, err := os.OpenFile("/etc/fstab", os.O_APPEND|os.O_WRONLY, 0o644)
@@ -128,6 +139,16 @@ func mountPool(dev, pool string) error {
 	defer f.Close()
 	_, err = f.WriteString(line)
 	return err
+}
+
+func fstabHasMount(fstab, mount string) bool {
+	for _, line := range strings.Split(fstab, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == mount {
+			return true
+		}
+	}
+	return false
 }
 
 func enableTimers() error {
