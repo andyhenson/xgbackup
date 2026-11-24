@@ -8,7 +8,7 @@ The web pages and the two-screen menu call these commands. You do not need the c
 
 Root can run every command.
 
-A user in the group `xgbackup` can run the commands that change the vault. The `menu` account is in that group. The program re-runs itself with `sudo` for those commands, so the user does not get a root shell.
+A user in the group `xgbackup` can run the commands that change the vault. The `admin` account is in that group. The program re-runs itself with `sudo` for those commands, so the user does not get a root shell.
 
 These commands stay as the user who typed them:
 
@@ -34,15 +34,16 @@ These commands stay as the user who typed them:
 | Config | `/etc/xgbackup/config.json` |
 | Private key for an account | `/etc/xgbackup/clients/NAME.key` |
 
-`account` and `client` are the same command. The account name is the directory name and the Linux user name. It is lowercase letters, digits, and hyphens, and it cannot be `root`, `admin`, `menu`, or `xgbackup`.
+`account` and `client` are the same command. The account name is the directory name and the Linux user name. It is lowercase letters, digits, and hyphens, and it cannot be `root`, `admin`, or `xgbackup`.
 
 ## Pool
 
 ```sh
+sudo xgbackup init
 sudo xgbackup init --device /dev/nvme1n1
 ```
 
-Formats that disk as btrfs when it has no filesystem, mounts it at `/xgback`, and creates the demo account `xgb-demo`. It refuses a disk that is mounted, the partition that holds `/`, and the whole disk that contains that partition. A spare unmounted partition on the system disk is allowed, and the command warns that one disk failure then loses the operating system and the backups.
+`init` with no `--device` starts the services and creates `/xgback` without formatting a disk. The disk is added later from the web page. With `--device`, it formats that disk as btrfs when it has no filesystem, mounts it at `/xgback`, and creates the demo account `xgb-demo`. It refuses a disk that is mounted, the partition that holds `/`, and the whole disk that contains that partition. A spare unmounted partition on the system disk is allowed, and the command warns that one disk failure then loses the operating system and the backups.
 
 The demo key is `/etc/xgbackup/clients/xgb-demo.key`.
 
@@ -53,7 +54,7 @@ sudo xgbackup account add NAME
 sudo xgbackup account list
 ```
 
-`account add` creates the user, `/xgback/drop/NAME`, the SSH jail for that user, and the key. It prints the key path. Copy the private key to the source machine and keep it private.
+`account add` creates an SCP/rsync/sync drop account: the user, `/xgback/drop/NAME`, the SSH jail, and a key. The web page can instead create a Windows share account or a cloud account, and it takes a public key rather than showing a private key. Copy the private key from `account add` to the source machine and keep it private.
 
 From the source machine:
 
@@ -70,7 +71,7 @@ sudo xgbackup smb sync
 sudo smbpasswd -a NAME
 ```
 
-`smb sync` writes a writable share named after each account, and a read-only share `xgbackup-snaps` of `/xgback/snap`. It prints a `smbpasswd` line for each account.
+`smb sync` writes a writable share for each enabled Windows-share drop account, and a read-only share for each enabled access account. It does not publish every snapshot to one shared name.
 
 ## This machine's address
 
@@ -88,7 +89,7 @@ The menu's address screen runs this command.
 sudo xgbackup passwd
 ```
 
-Asks for one new password, at least 8 characters, with no spaces. Sets the `menu` account and the `admin` account to that password. The web login is the `menu` password.
+Asks for one new password, at least 8 characters, with no spaces. Sets the `admin` password. That password is the console login and the web login.
 
 ## Snapshots
 
@@ -150,7 +151,7 @@ The destination should be outside `/xgback/drop`, so the next snapshot does not 
 xgbackup menu
 ```
 
-This is the login shell of the `menu` user. It has two screens: this machine's address, and which machines may open the web UI. It needs a terminal.
+This is the login shell of `admin`. It has two screens: this machine's address, and which machines may open the web UI. It needs a terminal. A command run over SSH still runs; only a real login starts this screen.
 
 ## Web allow-list
 
@@ -190,7 +191,7 @@ An account that is missing here is created, and its public key is installed when
 
 ## Cloud sources
 
-The vault pulls a git mirror, or a folder from an rclone device, into a drop account. The default account is `xgb-cloud`. The daily time starts at 21:00, before the midnight snapshot. `git` and `rclone` are installed by hand.
+The vault pulls one Git, Scp/Rsync, or rclone source into its own drop account. An older `xgb-cloud` account can still hold several sources. The daily time starts at 21:00, before the midnight snapshot. `git` and `rclone` are installed by hand. A disabled drop account is skipped.
 
 ```sh
 sudo xgbackup cloud add git --name xgbackup --url https://github.com/andyhenson/xgbackup.git
@@ -214,7 +215,7 @@ sudo xgbackup access setup add USER
 sudo xgbackup access restore add USER --client xgb-demo --prefix nested
 ```
 
-`access list` prints who may change the vault and who may restore. `access setup add` records a setup user. `access restore add` records a restore rule. `--client` defaults to `*` (every account). `--prefix` limits the path inside that account. These rules apply when a restore is checked against a user. The web login itself is the `menu` password.
+`access list` prints who may change the vault and who may restore. `access setup add` records a setup user. `access restore add` records a restore rule. `--client` defaults to `*` (every account). `--prefix` limits the path inside that account. These rules apply when a restore is checked against a user. The web login itself is the `admin` password.
 
 ## Commands the current login does not use
 
@@ -226,7 +227,7 @@ sudo xgbackup web totp USER
 sudo xgbackup web approve
 ```
 
-`web user add` asks for a password and stores a separate web user. `web totp` prints an authenticator URL for that user. `web approve` prints a code for the old browser cookie. A password that matches the `menu` account is accepted first.
+`web user add` asks for a password and stores a separate web user. `web totp` prints an authenticator URL for that user. `web approve` prints a code for the old browser cookie. A password that matches the `admin` account is accepted first.
 
 ## xgbackup-sync
 

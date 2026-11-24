@@ -15,20 +15,20 @@ func (s *webServer) copyPage(w http.ResponseWriter, r *http.Request) {
 		s.copyRun(w, r)
 		return
 	}
-	s.page(w, "Copy a vault", `<p><a href="/">snapshots</a></p>
-<form method="post" action="/copy">
-<p><label><input type="radio" name="source" value="local" checked> Local disk</label>
-<label><input type="radio" name="source" value="remote"> Remote vault</label></p>
-<p>Pool path on this machine <input name="from" size="48"></p>
-<p>Remote address <input name="host"></p>
-<p>SSH user <input name="user"></p>
-<p>Private key file on this vault <input name="key" size="48"></p>
-<p>Pool path on the remote vault <input name="remote_pool" size="48"></p>
-<p>SSH port <input name="port" value="22" size="6"></p>
-<p><label><input type="checkbox" name="accept_host"> Accept the remote host key</label></p>
-<p><label><input type="checkbox" name="yes"> Replace live drops. Snapshots are not copied.</label></p>
-<button type="submit">Copy</button>
-</form>`)
+	action := html.EscapeString(s.href(r, "/copy"))
+	body := `<p><a href="` + html.EscapeString(s.href(r, "/")) + `">` + html.EscapeString(s.tr(r, "nav.back")) + `</a></p>` +
+		`<form method="post" action="` + action + `">` +
+		`<p><label><input type="radio" name="source" value="local" checked> Local disk</label> <label><input type="radio" name="source" value="remote"> Remote vault</label></p>` +
+		`<p>Pool path on this machine <input name="from" size="48"></p>` +
+		`<p>Remote address <input name="host"></p>` +
+		`<p>SSH user <input name="user"></p>` +
+		`<p>Private key file on this vault <input name="key" size="48"></p>` +
+		`<p>Pool path on the remote vault <input name="remote_pool" size="48"></p>` +
+		`<p>SSH port <input name="port" value="22" size="6"></p>` +
+		`<p><label><input type="checkbox" name="accept_host"> Accept the remote host key</label></p>` +
+		`<p><label><input type="checkbox" name="yes"> Replace live drops. Snapshots are not copied.</label></p>` +
+		`<button type="submit">Copy</button></form>`
+	s.page(w, r, "Copy a vault", body)
 }
 
 func (s *webServer) copyRun(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +69,6 @@ func (s *webServer) copyRun(w http.ResponseWriter, r *http.Request) {
 	for _, note := range result.Notes {
 		fmt.Fprintf(&b, "<li>%s</li>", html.EscapeString(note))
 	}
-	b.WriteString(`</ul><p><a href="/">Back</a></p>`)
-	s.page(w, "Vault copied", b.String())
+	b.WriteString(`</ul><p><a href="` + s.href(r, "/") + `">` + html.EscapeString(s.tr(r, "nav.back")) + `</a></p>`)
+	s.page(w, r, "Vault copied", b.String())
 }

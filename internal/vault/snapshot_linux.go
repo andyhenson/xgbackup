@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/xgbackup/xgbackup/internal/config"
+	"github.com/xgbackup/xgbackup/internal/monitor"
 	"github.com/xgbackup/xgbackup/internal/retain"
 )
 
@@ -80,7 +81,16 @@ func Snapshot(schedule string) error {
 	if err := saveState(st); err != nil {
 		return err
 	}
-	return WriteStatus(cfg)
+	if err := RebuildAccessViews(cfg.Pool); err != nil {
+		return err
+	}
+	if err := WriteStatus(cfg); err != nil {
+		return err
+	}
+	if monitor.ScheduleUploads(schedule) {
+		noteMonitorUpload(cfg)
+	}
+	return nil
 }
 
 func snapshotName(schedule string, now time.Time) (string, error) {

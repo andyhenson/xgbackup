@@ -3,7 +3,6 @@
 package vault
 
 import (
-	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -113,21 +112,7 @@ func migrateKey(name string) error {
 }
 
 func AddClient(pool, name string) (string, error) {
-	if err := requireRoot(); err != nil {
-		return "", err
-	}
-	if err := validateClient(name); err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(pool); err != nil {
-		return "", fmt.Errorf("pool %s is not available: %w", pool, err)
-	}
-	if _, err := user.Lookup(name); err != nil {
-		if err := run("useradd", "--create-home", "--shell", "/usr/sbin/nologin", "--comment", "xgbackup client", name); err != nil {
-			return "", err
-		}
-	}
-	if err := prepareAccount(pool, name); err != nil {
+	if err := EnsureDrop(pool, name, dropSSH); err != nil {
 		return "", err
 	}
 	u, err := user.Lookup(name)

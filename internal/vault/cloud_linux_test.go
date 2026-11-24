@@ -35,6 +35,19 @@ func TestPublicGitURL(t *testing.T) {
 	}
 }
 
+func TestNormalizeScp(t *testing.T) {
+	src, err := normalizeSource(CloudSource{Name: "docs", Kind: "scp", Host: "backup.example", User: "backup", Path: "/data/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Host != "backup.example" || src.User != "backup" {
+		t.Fatalf("%+v", src)
+	}
+	if _, err := normalizeSource(CloudSource{Name: "docs", Kind: "scp", Host: "-bad", User: "backup", Path: "/data"}); err == nil {
+		t.Fatal("accepted a bad host")
+	}
+}
+
 func TestStayInDrop(t *testing.T) {
 	if err := stayIn("/pool/drop", "/pool/drop/mirror.git"); err != nil {
 		t.Fatal(err)

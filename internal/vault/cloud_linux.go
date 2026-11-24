@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -33,13 +34,16 @@ var (
 
 // CloudSource is one daily pull. Kind is git or rclone.
 type CloudSource struct {
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
-	URL    string `json:"url,omitempty"`
-	Device string `json:"device,omitempty"`
-	Path   string `json:"path,omitempty"`
-	Client string `json:"client,omitempty"`
-	Key    string `json:"key,omitempty"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	URL     string `json:"url,omitempty"`
+	Device  string `json:"device,omitempty"`
+	Backend string `json:"backend,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Client  string `json:"client,omitempty"`
+	Key     string `json:"key,omitempty"`
+	Host    string `json:"host,omitempty"`
+	User    string `json:"user,omitempty"`
 }
 
 // CloudConfig is /etc/xgbackup/cloud.json. Secrets are not stored here.
@@ -140,8 +144,23 @@ func AddCloudSource(src CloudSource) error {
 	if _, ok := cfg.source(clean.Name); ok {
 		return fmt.Errorf("cloud source %s already exists", clean.Name)
 	}
+	client := clientOf(cfg, clean)
+	if client != defaultCloudClient {
+		for _, have := range cfg.Sources {
+			if clientOf(cfg, have) == client {
+				return fmt.Errorf("drop account %s already has a cloud source", client)
+			}
+		}
+	}
 	cfg.Sources = append(cfg.Sources, clean)
-	return saveCloud(cfg)
+	if err := saveCloud(cfg); err != nil {
+		return err
+	}
+	kind := clean.Kind
+	if clean.Kind == "rclone" && clean.Backend != "" {
+		kind = clean.Backend
+	}
+	return noteCloudKind(client, kind)
 }
 
 // RemoveCloudSource drops a source from the daily list. Files already in the drop stay there.
@@ -227,6 +246,15 @@ func RunCloud(pool, only string) error {
 		if only != "" && src.Name != only {
 			continue
 		}
+		client := clientOf(cfg, src)
+		if off, err := dropIsDisabled(client); err != nil {
+			return err
+		} else if off {
+			if only != "" {
+				return fmt.Errorf("drop account %s is disabled", client)
+			}
+			continue
+		}
 		ran = true
 		if err := pullSource(pool, cfg, src); err != nil {
 			_ = rememberCloud(src.Name, false, err.Error())
@@ -255,8 +283,11 @@ func pullSource(pool string, cfg CloudConfig, src CloudSource) error {
 		return err
 	}
 	tool := "git"
-	if clean.Kind == "rclone" {
+	switch clean.Kind {
+	case "rclone":
 		tool = "rclone"
+	case "scp":
+		tool = "rsync"
 	}
 	if _, err := exec.LookPath(tool); err != nil {
 		return fmt.Errorf("%s is not installed", tool)
@@ -266,7 +297,7 @@ func pullSource(pool string, cfg CloudConfig, src CloudSource) error {
 		return err
 	}
 	if _, err := os.Stat(dropDir(pool, client)); err != nil {
-		if _, err := AddClient(pool, client); err != nil {
+		if err := EnsureDrop(pool, client, dropCloud); err != nil {
 			return err
 		}
 	}
@@ -276,6 +307,8 @@ func pullSource(pool string, cfg CloudConfig, src CloudSource) error {
 		return mirrorGit(drop, clean)
 	case "rclone":
 		return syncRclone(drop, clean)
+	case "scp":
+		return syncScp(drop, clean)
 	default:
 		return fmt.Errorf("unknown cloud kind %s", clean.Kind)
 	}
@@ -379,6 +412,27 @@ func rcloneRemotes() ([]string, error) {
 	return names, nil
 }
 
+func syncScp(drop string, src CloudSource) error {
+	if _, err := exec.LookPath("rsync"); err != nil {
+		return fmt.Errorf("rsync is not installed")
+	}
+	ssh := "ssh -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+	if src.Key != "" {
+		ssh += " -i '" + src.Key + "'"
+	}
+	remote := src.User + "@" + src.Host + ":" + src.Path
+	cmd := exec.Command("rsync", "-a", "-e", ssh, remote, drop+"/")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("rsync %s: %s", remote, msg)
+	}
+	return nil
+}
+
 func rememberCloud(name string, ok bool, msg string) error {
 	state, err := loadState()
 	if err != nil {
@@ -443,6 +497,9 @@ func normalizeSource(src CloudSource) (CloudSource, error) {
 	src.Path = strings.TrimSpace(src.Path)
 	src.Client = strings.TrimSpace(src.Client)
 	src.Key = strings.TrimSpace(src.Key)
+	src.Host = strings.TrimSpace(src.Host)
+	src.User = strings.TrimSpace(src.User)
+	src.Backend = strings.TrimSpace(src.Backend)
 	if !sourceName.MatchString(src.Name) {
 		return CloudSource{}, fmt.Errorf("source name must be a short lowercase label")
 	}
@@ -476,10 +533,87 @@ func normalizeSource(src CloudSource) (CloudSource, error) {
 		}
 		src.URL = ""
 		src.Key = ""
+		src.Host = ""
+		src.User = ""
+	case "scp":
+		if err := checkScpTarget(src.Host, src.User, src.Path); err != nil {
+			return CloudSource{}, err
+		}
+		if src.Key != "" {
+			key, err := checkCloudKey(src.Key)
+			if err != nil {
+				return CloudSource{}, err
+			}
+			src.Key = key
+		}
+		src.URL = ""
+		src.Device = ""
+		src.Backend = ""
 	default:
-		return CloudSource{}, fmt.Errorf("cloud kind must be git or rclone")
+		return CloudSource{}, fmt.Errorf("cloud kind must be git, scp, or rclone")
 	}
 	return src, nil
+}
+
+func checkScpTarget(host, userName, path string) error {
+	hostOK := regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,253}$`)
+	userOK := regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
+	if !hostOK.MatchString(host) {
+		return fmt.Errorf("scp host is not valid")
+	}
+	if !userOK.MatchString(userName) {
+		return fmt.Errorf("scp user is not valid")
+	}
+	if path == "" || strings.ContainsAny(path, "\r\n'\" ") || strings.HasPrefix(path, "-") {
+		return fmt.Errorf("scp path is not valid")
+	}
+	return nil
+}
+
+// UpsertCloudSource adds a source or replaces one with the same name.
+// A dedicated drop account (anything other than xgb-cloud) can hold one source.
+func UpsertCloudSource(src CloudSource) error {
+	if err := requireRoot(); err != nil {
+		return err
+	}
+	clean, err := normalizeSource(src)
+	if err != nil {
+		return err
+	}
+	cfg, err := loadCloud()
+	if err != nil {
+		return err
+	}
+	client := clientOf(cfg, clean)
+	if client != defaultCloudClient {
+		for _, have := range cfg.Sources {
+			if have.Name == clean.Name {
+				continue
+			}
+			if clientOf(cfg, have) == client {
+				return fmt.Errorf("drop account %s already has a cloud source", client)
+			}
+		}
+	}
+	replaced := false
+	for i, have := range cfg.Sources {
+		if have.Name == clean.Name {
+			cfg.Sources[i] = clean
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		cfg.Sources = append(cfg.Sources, clean)
+	}
+	if err := saveCloud(cfg); err != nil {
+		return err
+	}
+	kind := clean.Kind
+	if clean.Kind == "rclone" && clean.Backend != "" {
+		kind = clean.Backend
+	}
+	return noteCloudKind(client, kind)
 }
 
 func publicGitURL(raw string) (string, error) {
@@ -552,6 +686,95 @@ func stayIn(root, path string) error {
 	rel, err := filepath.Rel(root, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return fmt.Errorf("destination leaves the drop")
+	}
+	return nil
+}
+
+var rcloneBackendName = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+var rcloneParamName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+
+// RcloneBackends is the type list for the cloud page. A short built-in list
+// is used when rclone is not installed.
+func RcloneBackends() []string {
+	fallback := []string{"s3", "b2", "drive", "onedrive", "dropbox", "sftp", "webdav", "azureblob", "ftp", "smb"}
+	if _, err := exec.LookPath("rclone"); err != nil {
+		return fallback
+	}
+	cmd := exec.Command("rclone", "help", "backends")
+	out, err := cmd.Output()
+	if err != nil {
+		return fallback
+	}
+	var names []string
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if rcloneBackendName.MatchString(line) {
+			names = append(names, line)
+		}
+	}
+	if len(names) == 0 {
+		return fallback
+	}
+	sort.Strings(names)
+	return names
+}
+
+// ParseRcloneParams reads "key = value" lines from the cloud form.
+func ParseRcloneParams(text string) (map[string]string, error) {
+	params := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			return nil, fmt.Errorf("rclone parameter must look like key = value")
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		if !rcloneParamName.MatchString(key) || val == "" || strings.ContainsAny(val, "\r\n") || strings.HasPrefix(val, "-") {
+			return nil, fmt.Errorf("rclone parameter %s is not valid", key)
+		}
+		params[key] = val
+	}
+	return params, nil
+}
+
+// ConfigureRclone writes one remote into /etc/xgbackup/rclone.conf.
+func ConfigureRclone(name, backend string, params map[string]string) error {
+	if err := requireRoot(); err != nil {
+		return err
+	}
+	if !rcloneDeviceName.MatchString(name) {
+		return fmt.Errorf("rclone device name must look like onedrive or s3")
+	}
+	if !rcloneBackendName.MatchString(backend) {
+		return fmt.Errorf("unknown rclone backend %s", backend)
+	}
+	if err := ensureRcloneConfig(); err != nil {
+		return err
+	}
+	env := append(os.Environ(), "RCLONE_CONFIG="+rcloneConfigPath)
+	del := exec.Command("rclone", "config", "delete", name)
+	del.Env = env
+	_ = del.Run()
+	args := []string{"config", "create", name, backend}
+	for key, val := range params {
+		if !rcloneParamName.MatchString(key) || strings.ContainsAny(val, "\r\n") || strings.HasPrefix(val, "-") {
+			return fmt.Errorf("rclone parameter %s is not valid", key)
+		}
+		args = append(args, key, val)
+	}
+	cmd := exec.Command("rclone", args...)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("rclone config create: %s", msg)
 	}
 	return nil
 }

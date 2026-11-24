@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Menu is the login shell for the menu user. It only sets this machine's
+// Menu is the login shell for admin. It only sets this machine's
 // address and which machines may open the web UI.
 func Menu() error {
 	if _, err := exec.LookPath("whiptail"); err != nil {

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Login shell for admin. A console login starts the menu.
+# SSH and sudo run this shell with -c, and that command must still run.
+if [ "$1" = "-c" ]; then
+	exec /bin/sh -c "$2"
+fi
+exec /usr/bin/xgbackup menu

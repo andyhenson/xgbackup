@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -16,6 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
+
+	"github.com/xgbackup/xgbackup/internal/i18n"
 )
 
 const rcloneGUIFile = "/run/xgbackup/rclone-gui.json"
@@ -66,7 +70,21 @@ func StartRcloneGUI() error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(rcloneGUIFile, data, 0o600)
+	if err := os.WriteFile(rcloneGUIFile, data, 0o600); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", rcloneGUIAddr, 200*time.Millisecond)
+		if err == nil {
+			conn.Close()
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("rclone web GUI did not start")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func ensureRcloneConfig() error {
@@ -116,6 +134,7 @@ func RcloneGUIProxy() http.Handler {
 		})
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.FlushInterval = -1
 	proxy.Director = func(req *http.Request) {
 		req.URL.Scheme = target.Scheme
 		req.URL.Host = target.Host
@@ -128,12 +147,31 @@ func RcloneGUIProxy() http.Handler {
 			req.SetBasicAuth(auth.User, auth.Pass)
 		}
 	}
-	proxy.ModifyResponse = injectRcloneBase
+	proxy.ModifyResponse = rewriteRclone
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		http.Error(w, "rclone: "+err.Error(), http.StatusBadGateway)
+	}
 	return proxy
 }
 
-func injectRcloneBase(resp *http.Response) error {
-	if resp.Body == nil || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+func rcloneBase(r *http.Request) string {
+	lang := "en"
+	if r != nil {
+		lang = i18n.From(r.Context())
+	}
+	return "/" + lang + "/cloud/rclone/"
+}
+
+func rewriteRclone(resp *http.Response) error {
+	base := "/en/cloud/rclone/"
+	if resp.Request != nil {
+		base = rcloneBase(resp.Request)
+	}
+	if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, "/") {
+		resp.Header.Set("Location", strings.TrimRight(base, "/")+loc)
+	}
+	ctype := resp.Header.Get("Content-Type")
+	if resp.Body == nil || (!strings.Contains(ctype, "text/html") && !strings.Contains(ctype, "javascript") && !strings.Contains(ctype, "json") && !strings.Contains(ctype, "text/css")) {
 		return nil
 	}
 	body, err := io.ReadAll(resp.Body)
@@ -141,12 +179,17 @@ func injectRcloneBase(resp *http.Response) error {
 	if err != nil {
 		return err
 	}
-	html := string(body)
-	if !strings.Contains(html, "<base ") {
-		html = strings.Replace(html, "<head>", `<head><base href="/cloud/rclone/">`, 1)
+	htmlBody := string(body)
+	rooted := strings.TrimRight(base, "/") + "/"
+	htmlBody = strings.ReplaceAll(htmlBody, `="/`, `="@@XG@@`)
+	htmlBody = strings.ReplaceAll(htmlBody, `='/`, `='@@XG@@`)
+	htmlBody = strings.ReplaceAll(htmlBody, `"/`, `"@@XG@@`)
+	htmlBody = strings.ReplaceAll(htmlBody, `@@XG@@`, rooted)
+	if strings.Contains(ctype, "text/html") && !strings.Contains(htmlBody, "<base ") {
+		htmlBody = strings.Replace(htmlBody, "<head>", `<head><base href="`+base+`">`, 1)
 	}
-	resp.Body = io.NopCloser(strings.NewReader(html))
-	resp.ContentLength = int64(len(html))
+	resp.Body = io.NopCloser(strings.NewReader(htmlBody))
+	resp.ContentLength = int64(len(htmlBody))
 	resp.Header.Del("Content-Length")
 	return nil
 }

@@ -1,9 +1,10 @@
 Package: xgbackup
-Version: 0.7.0-1
+Version: 0.8.0-1
 Section: admin
 Priority: optional
 Architecture: amd64
 Depends: btrfs-progs, openssh-server, whiptail, rsync, sudo, nftables, samba
+Recommends: wireguard-tools, openvpn
 Maintainer: Andy Henson <xgbackup@localhost>
 Description: Linux backup vault
  Accounts push with rsync or Samba into /xgback/drop. The vault keeps one

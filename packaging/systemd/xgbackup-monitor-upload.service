@@ -1,0 +1,9 @@
+[Unit]
+Description=XG Backup monitor upload
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/xgbackup monitor upload
+TimeoutStartSec=40min

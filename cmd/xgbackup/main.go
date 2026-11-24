@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"strings"
 
 	"github.com/xgbackup/xgbackup/internal/config"
 	"github.com/xgbackup/xgbackup/internal/vault"
@@ -56,6 +55,8 @@ func main() {
 		err = cmdCopy(os.Args[2:])
 	case "cloud":
 		err = cmdCloud(os.Args[2:])
+	case "monitor":
+		err = cmdMonitor(os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -70,7 +71,7 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `xgbackup %s
 
 Usage:
-  xgbackup init --device /dev/nvme1n1
+  xgbackup init [--device /dev/nvme1n1]
   xgbackup account add NAME
   xgbackup client list
   xgbackup net set --address ADDR --prefix BITS --gateway ADDR --dns ADDR
@@ -94,6 +95,7 @@ Usage:
   xgbackup cloud run [--name NAME]
   xgbackup cloud remove NAME
   xgbackup cloud schedule 21:00
+  xgbackup monitor upload
 `, version.Version)
 }
 
@@ -165,18 +167,8 @@ func cmdPasswd() error {
 	if _, err := fmt.Scanln(&password); err != nil {
 		return err
 	}
-	if len(password) < 8 {
-		return fmt.Errorf("password must be at least 8 characters")
-	}
-	for _, name := range []string{"menu", "admin"} {
-		if _, err := user.Lookup(name); err != nil {
-			continue
-		}
-		cmd := exec.Command("chpasswd")
-		cmd.Stdin = strings.NewReader(name + ":" + password + "\n")
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("password for %s: %w", name, err)
-		}
+	if err := vault.SetAdminPassword(password); err != nil {
+		return err
 	}
 	fmt.Println("password updated")
 	return nil
@@ -187,9 +179,6 @@ func cmdInit(args []string) error {
 	device := fs.String("device", "", "block device for a new btrfs pool")
 	if err := fs.Parse(args); err != nil {
 		return err
-	}
-	if *device == "" {
-		return fmt.Errorf("init requires --device")
 	}
 	return vault.Init(*device)
 }
@@ -241,6 +230,13 @@ func cmdSnapshot(args []string) error {
 		return fmt.Errorf("snapshot requires --schedule")
 	}
 	return vault.Snapshot(*schedule)
+}
+
+func cmdMonitor(args []string) error {
+	if len(args) != 1 || args[0] != "upload" {
+		return fmt.Errorf("monitor upload")
+	}
+	return vault.MonitorUpload()
 }
 
 func cmdStatus() error {
