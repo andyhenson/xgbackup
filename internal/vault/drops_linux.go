@@ -30,6 +30,8 @@ type DropAccount struct {
 	Type      string `json:"type"`
 	Enabled   bool   `json:"enabled"`
 	CloudKind string `json:"cloud_kind,omitempty"`
+	Group     string `json:"group,omitempty"`
+	Folder    string `json:"folder,omitempty"`
 }
 
 type dropFile struct {
@@ -240,7 +242,16 @@ func EnsureDrop(pool, name, kind string) error {
 			return err
 		}
 	}
+	if err := EnsureGroup(pool, "main"); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dropDir(pool, name), 0o755); err != nil {
+		return err
+	}
 	if err := prepareAccount(pool, name); err != nil {
+		return err
+	}
+	if err := rememberFolder("main", name, name); err != nil {
 		return err
 	}
 	if _, ok := findDrop(file, name); !ok {
@@ -363,6 +374,7 @@ func DeleteDrop(pool, name string) error {
 	}
 	_ = os.RemoveAll(jailDir(pool, name))
 	_ = os.RemoveAll(dropDir(pool, name))
+	_ = forgetFolder("main", name)
 	_ = os.Remove(keyFile(name))
 	_ = os.Remove(keyFile(name) + ".pub")
 	_ = os.RemoveAll(filepath.Join(config.KeysDir, name))

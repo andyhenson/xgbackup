@@ -1,5 +1,5 @@
 Name:           xgbackup
-Version:        0.8.0
+Version:        0.9.0
 Release:        1%{?dist}
 Summary:        Linux backup vault
 License:        MIT
@@ -41,6 +41,11 @@ cp -a %{stage}/usr/share/xgbackup/monitors.json %{buildroot}/usr/share/xgbackup/
 /usr/lib/systemd/system/xgbackup-menu.service
 /usr/lib/systemd/system/xgbackup-cloud.service
 /usr/lib/systemd/system/xgbackup-cloud.timer
+/usr/lib/systemd/system/xgbackup-upgrade.service
+/usr/lib/systemd/system/xgbackup-upgrade.timer
+/usr/lib/systemd/system/xgbackup-copy.service
+/etc/apparmor.d/usr.bin.xgbackup
+/etc/apparmor.d/xgbackup-web
 /usr/share/doc/xgbackup
 /usr/share/xgbackup/monitors.json
 

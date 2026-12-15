@@ -12,7 +12,7 @@ import (
 // rel empty or "." lists the client root. A trailing slash is added to directories.
 func Entries(pool, snapshot, client, rel string) ([]string, error) {
 	if snapshot == "" {
-		names, err := snapshotNames(snapsRoot(pool))
+		names, err := listAllSnapshots(pool)
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil, nil

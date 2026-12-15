@@ -1,12 +1,12 @@
 Package: xgbackup
-Version: 0.8.0-1
+Version: 0.9.0-1
 Section: admin
 Priority: optional
 Architecture: amd64
-Depends: btrfs-progs, openssh-server, whiptail, rsync, sudo, nftables, samba
+Depends: btrfs-progs, openssh-server, whiptail, rsync, sudo, nftables, samba, apparmor
 Recommends: wireguard-tools, openvpn
 Maintainer: Andy Henson <xgbackup@localhost>
 Description: Linux backup vault
- Accounts push with rsync or Samba into /xgback/drop. The vault keeps one
- read-only btrfs snapshot of that tree. Daily, weekly, monthly, and yearly
- are retention tiers. The web UI listens on HTTPS port 443.
+ Accounts push with rsync or Samba into folder groups on /xgback.
+ Each group is a btrfs subvolume with its own snapshots. The web UI
+ listens on HTTPS port 443.

@@ -38,12 +38,7 @@ func Init(device string) error {
 		if err := mountOrFormat(dev, pool); err != nil {
 			return err
 		}
-		if _, err := os.Stat(dropRoot(pool)); os.IsNotExist(err) {
-			if err := run("btrfs", "subvolume", "create", dropRoot(pool)); err != nil {
-				return err
-			}
-		}
-		if err := os.Chmod(dropRoot(pool), 0o711); err != nil {
+		if err := EnsureGroup(pool, "main"); err != nil {
 			return err
 		}
 		if err := mkdirRoot(snapsRoot(pool), 0o750); err != nil {
@@ -115,12 +110,9 @@ func finishInit(pool, dev string) error {
 		return err
 	}
 	if dev != "" {
-		key, err := AddClient(pool, "xgb-demo")
-		if err != nil {
+		if err := EnsureGroup(pool, "main"); err != nil {
 			return err
 		}
-		fmt.Printf("demo client xgb-demo\n")
-		fmt.Printf("demo key %s\n", key)
 	}
 	if err := enableTimers(); err != nil {
 		return err

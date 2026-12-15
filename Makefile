@@ -1,4 +1,4 @@
-VERSION := 0.8.0
+VERSION := 0.9.0
 STAGE := packaging/out/stage
 DESTDIR ?=
 
@@ -27,6 +27,10 @@ install: build
 	install -m 644 packaging/systemd/xgbackup-cloud.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-cloud.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-web.service $(DESTDIR)/usr/lib/systemd/system/
+	install -m 644 packaging/systemd/xgbackup-copy.service $(DESTDIR)/usr/lib/systemd/system/
+	install -d $(DESTDIR)/etc/apparmor.d
+	install -m 644 packaging/apparmor/usr.bin.xgbackup $(DESTDIR)/etc/apparmor.d/usr.bin.xgbackup
+	install -m 644 packaging/apparmor/xgbackup-web $(DESTDIR)/etc/apparmor.d/xgbackup-web
 	install -m 644 packaging/systemd/xgbackup-upgrade.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-upgrade.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-query.service $(DESTDIR)/usr/lib/systemd/system/

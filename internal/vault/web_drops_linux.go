@@ -7,7 +7,10 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+
+	"github.com/xgbackup/xgbackup/internal/config"
 )
 
 func (s *webServer) drops(w http.ResponseWriter, r *http.Request) {
@@ -26,6 +29,33 @@ func (s *webServer) drops(w http.ResponseWriter, r *http.Request) {
 	msg := ""
 	if r.Method == http.MethodPost {
 		switch r.FormValue("action") {
+		case "group-add":
+			if err := EnsureGroup(s.cfg.Pool, strings.TrimSpace(r.FormValue("group"))); err != nil {
+				msg = err.Error()
+			}
+		case "group-remove":
+			if err := RemoveGroup(s.cfg.Pool, strings.TrimSpace(r.FormValue("group"))); err != nil {
+				msg = err.Error()
+			}
+		case "group-policy":
+			pol := config.DefaultPolicy()
+			pol.Frequency = r.FormValue("frequency")
+			pol.Hourly = atoiDefault(r.FormValue("hourly"), 23)
+			pol.Daily = atoiDefault(r.FormValue("daily"), 6)
+			pol.Weekly = atoiDefault(r.FormValue("weekly"), 3)
+			pol.Monthly = atoiDefault(r.FormValue("monthly"), 11)
+			pol.Yearly = atoiDefault(r.FormValue("yearly"), 10)
+			if err := SetGroupPolicy(strings.TrimSpace(r.FormValue("group")), pol); err != nil {
+				msg = err.Error()
+			}
+		case "folder-add":
+			if err := AddFolder(s.cfg.Pool, strings.TrimSpace(r.FormValue("group")), strings.TrimSpace(r.FormValue("folder")), strings.TrimSpace(r.FormValue("account")), r.FormValue("kind")); err != nil {
+				msg = err.Error()
+			}
+		case "folder-remove":
+			if err := RemoveFolder(s.cfg.Pool, strings.TrimSpace(r.FormValue("group")), strings.TrimSpace(r.FormValue("folder"))); err != nil {
+				msg = err.Error()
+			}
 		case "add":
 			name := strings.TrimSpace(r.FormValue("name"))
 			kind := r.FormValue("type")
@@ -69,6 +99,7 @@ func (s *webServer) drops(w http.ResponseWriter, r *http.Request) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `<h2>%s</h2>`, html.EscapeString(s.tr(r, "btn.accounts")))
+	b.WriteString(s.accountHub(r))
 	if msg != "" {
 		fmt.Fprintf(&b, `<p>%s</p>`, html.EscapeString(msg))
 	}
@@ -194,4 +225,47 @@ func (s *webServer) dropEdit(w http.ResponseWriter, r *http.Request, name string
 	}
 	b.WriteString(s.back(r, "/accounts"))
 	s.page(w, r, s.tr(r, "btn.accounts"), b.String())
+}
+
+func atoiDefault(s string, fallback int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < 1 {
+		return fallback
+	}
+	return n
+}
+
+func (s *webServer) accountHub(r *http.Request) string {
+	cfg, err := loadCfg()
+	if err != nil {
+		return `<p>` + html.EscapeString(err.Error()) + `</p>`
+	}
+	var b strings.Builder
+	b.WriteString(`<h3>Folder groups</h3><table class="list"><tr><th>Name</th><th>Frequency</th><th>Hourly</th><th>Daily</th><th>Weekly</th><th>Monthly</th><th>Yearly</th></tr>`)
+	for _, g := range cfg.Groups {
+		pol := g.Policy
+		if pol.Frequency == "" {
+			pol = config.DefaultPolicy()
+		}
+		fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td></tr>`,
+			html.EscapeString(g.Name), html.EscapeString(pol.Frequency), pol.Hourly, pol.Daily, pol.Weekly, pol.Monthly, pol.Yearly)
+	}
+	b.WriteString(`</table>`)
+	action := html.EscapeString(s.href(r, "/accounts"))
+	b.WriteString(`<form method="post" action="` + action + `"><input type="hidden" name="action" value="group-add"><p>New group <input name="group"> <button type="submit">Add</button></p></form>`)
+	b.WriteString(`<form method="post" action="` + action + `"><input type="hidden" name="action" value="group-policy"><p>Group <input name="group" value="main" size="12">`)
+	b.WriteString(` <select name="frequency"><option value="daily">daily</option><option value="hourly">hourly</option></select>`)
+	b.WriteString(` hourly <input name="hourly" value="23" size="3"> daily <input name="daily" value="6" size="3"> weekly <input name="weekly" value="3" size="3"> monthly <input name="monthly" value="11" size="3"> yearly <input name="yearly" value="10" size="3">`)
+	b.WriteString(` <button type="submit">Save schedule</button></p></form>`)
+	b.WriteString(`<form method="post" action="` + action + `"><input type="hidden" name="action" value="group-remove"><p>Remove group <input name="group"> <button type="submit">Remove</button></p></form>`)
+	b.WriteString(`<h3>Folders</h3><table class="list"><tr><th>Group</th><th>Folder</th><th>Drop account</th></tr>`)
+	for _, f := range cfg.Folders {
+		fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%s</td></tr>`, html.EscapeString(f.Group), html.EscapeString(f.Name), html.EscapeString(f.DropAccount))
+	}
+	b.WriteString(`</table>`)
+	b.WriteString(`<form method="post" action="` + action + `"><input type="hidden" name="action" value="folder-add"><p>Group <input name="group" value="main" size="12"> Folder <input name="folder" size="16"> Drop account <input name="account" size="16"> <select name="kind"><option value="ssh">SCP/rsync</option><option value="smb">Windows share</option><option value="cloud">Cloud</option></select> <button type="submit">Add folder</button></p></form>`)
+	b.WriteString(`<form method="post" action="` + action + `"><input type="hidden" name="action" value="folder-remove"><p>Remove folder group <input name="group" value="main" size="12"> name <input name="folder"> <button type="submit">Remove</button></p></form>`)
+	fmt.Fprintf(&b, `<p><a href="%s">Access accounts</a> · <a href="%s">VPNs</a></p>`, html.EscapeString(s.href(r, "/access")), html.EscapeString(s.href(r, "/vpn")))
+	b.WriteString(`<h3>Drop accounts</h3>`)
+	return b.String()
 }

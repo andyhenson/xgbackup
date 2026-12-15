@@ -10,11 +10,13 @@ import (
 	"strings"
 )
 
-const adminShell = "/usr/bin/xgbackup-menu"
+const adminShell = "/bin/bash"
+const menuShell = "/usr/bin/xgbackup-menu"
 
 // ensureAdmin makes admin the one console account. It is in the xgbackup
-// group and its login shell is the menu. An older install that still has
-// menu and no admin is renamed. admin is created when neither account exists.
+// group. The login shell stays bash until Secure mode. An older install
+// that still has menu and no admin is renamed. admin is created when
+// neither account exists.
 func ensureAdmin() error {
 	if err := run("groupadd", "-f", "xgbackup"); err != nil {
 		return err
@@ -37,8 +39,8 @@ func ensureAdmin() error {
 	if err := run("usermod", "-aG", "xgbackup", "admin"); err != nil {
 		return err
 	}
-	if err := run("usermod", "-s", adminShell, "admin"); err != nil {
-		return err
+	if _, err := user.Lookup("admin"); err == nil {
+		// Leave an existing shell alone so Secure mode is not undone.
 	}
 	if _, err := user.LookupGroup("admin"); err != nil {
 		if _, err := user.LookupGroup("menu"); err == nil {
@@ -46,7 +48,10 @@ func ensureAdmin() error {
 		}
 	}
 	_ = run("usermod", "-c", "XG Backup admin", "admin")
-	return ensureLoginShell(adminShell)
+	if err := ensureLoginShell(adminShell); err != nil {
+		return err
+	}
+	return ensureLoginShell(menuShell)
 }
 
 func useAdmin(names []string) []string {

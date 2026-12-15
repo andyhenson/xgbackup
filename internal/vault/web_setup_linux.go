@@ -197,6 +197,21 @@ func setZone(name string) error {
 	return run("timedatectl", "set-timezone", name)
 }
 
+func listZones() ([]string, error) {
+	out, err := output("timedatectl", "list-timezones")
+	if err != nil {
+		return nil, err
+	}
+	var zones []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			zones = append(zones, line)
+		}
+	}
+	return zones, nil
+}
+
 func ntpServer() string {
 	data, err := os.ReadFile("/etc/systemd/timesyncd.conf")
 	if err != nil {

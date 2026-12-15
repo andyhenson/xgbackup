@@ -18,10 +18,9 @@ if [ "$1" = "configure" ]; then
 		usermod -d /home/admin -m admin || true
 	fi
 	if ! id admin >/dev/null 2>&1; then
-		useradd --create-home --shell /usr/bin/xgbackup-menu --comment "XG Backup admin" admin || true
+		useradd --create-home --shell /bin/bash --comment "XG Backup admin" admin || true
 	fi
 	usermod -aG xgbackup admin || true
-	usermod -s /usr/bin/xgbackup-menu admin || true
 	usermod -c "XG Backup admin" admin || true
 	if getent group menu >/dev/null && ! getent group admin >/dev/null; then
 		groupmod -n admin menu || true
@@ -52,6 +51,10 @@ if [ "$1" = "configure" ]; then
 	systemctl try-restart xgbackup-query.service || true
 	systemctl enable --now smbd || true
 	systemctl enable --now xgbackup-web.service || true
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -W /etc/apparmor.d/usr.bin.xgbackup || true
+		apparmor_parser -r -W /etc/apparmor.d/xgbackup-web || true
+	fi
 	systemctl try-restart xgbackup-web.service || true
 	mkdir -p /etc/xgbackup
 	if [ ! -f /etc/xgbackup/monitors.json ]; then

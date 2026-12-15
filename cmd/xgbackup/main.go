@@ -57,6 +57,18 @@ func main() {
 		err = cmdCloud(os.Args[2:])
 	case "monitor":
 		err = cmdMonitor(os.Args[2:])
+	case "group":
+		err = cmdGroup(os.Args[2:])
+	case "folder":
+		err = cmdFolder(os.Args[2:])
+	case "secure":
+		err = cmdSecure()
+	case "upgrade":
+		err = cmdUpgrade(os.Args[2:])
+	case "reboot":
+		err = vault.Reboot()
+	case "poweroff":
+		err = vault.Poweroff()
 	default:
 		usage()
 		os.Exit(2)
@@ -223,20 +235,30 @@ func cmdClient(args []string) error {
 func cmdSnapshot(args []string) error {
 	fs := flag.NewFlagSet("snapshot", flag.ContinueOnError)
 	schedule := fs.String("schedule", "", "hourly, daily, weekly, monthly, or yearly")
+	group := fs.String("group", "", "folder group, or every group when empty")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *schedule == "" {
 		return fmt.Errorf("snapshot requires --schedule")
 	}
-	return vault.Snapshot(*schedule)
+	return vault.SnapshotGroup(*schedule, *group)
 }
 
 func cmdMonitor(args []string) error {
-	if len(args) != 1 || args[0] != "upload" {
-		return fmt.Errorf("monitor upload")
+	if len(args) != 1 {
+		return fmt.Errorf("monitor upload|check")
 	}
-	return vault.MonitorUpload()
+	switch args[0] {
+	case "upload":
+		return vault.MonitorUpload()
+	case "check":
+		msg, err := vault.MonitorCheck()
+		fmt.Println(msg)
+		return err
+	default:
+		return fmt.Errorf("monitor upload|check")
+	}
 }
 
 func cmdStatus() error {

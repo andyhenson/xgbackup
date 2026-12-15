@@ -174,6 +174,12 @@ func (s *webServer) serve(w http.ResponseWriter, r *http.Request) {
 		s.copyPage(w, r)
 	case rest == "/timezone":
 		s.timezone(w, r)
+	case rest == "/security":
+		s.securityPage(w, r)
+	case rest == "/reboot":
+		s.powerPage(w, r, "reboot")
+	case rest == "/poweroff":
+		s.powerPage(w, r, "poweroff")
 	case rest == "/time":
 		s.clockJSON(w, r)
 	default:
@@ -375,6 +381,10 @@ func (s *webServer) browse(w http.ResponseWriter, r *http.Request) {
 	names, err := Entries(s.cfg.Pool, snap, client, rel)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if snap == "" {
+		s.snapshotTable(w, r)
 		return
 	}
 	var b strings.Builder

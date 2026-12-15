@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -119,15 +121,52 @@ func NewClient() *http.Client {
 	}
 }
 
+// FailKind is how a monitor upload failed.
+type FailKind int
+
+const (
+	FailOther FailKind = iota
+	FailConnection
+	FailPassword
+)
+
+// UploadError separates a bad connection, a rejected password, and anything else.
+type UploadError struct {
+	Kind FailKind
+	Err  error
+}
+
+func (e *UploadError) Error() string { return e.Err.Error() }
+
+func (e *UploadError) Unwrap() error { return e.Err }
+
+// Classify says whether err is the connection, the password, or some other issue.
+func Classify(err error) FailKind {
+	var up *UploadError
+	if errors.As(err, &up) {
+		return up.Kind
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return FailConnection
+	}
+	return FailOther
+}
+
+// PostOnce uploads one payload and does not retry.
+func PostOnce(url string, body []byte) error {
+	return postJSON(NewClient(), url, body)
+}
+
 func postJSON(client *http.Client, url string, body []byte) error {
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return &UploadError{Kind: FailOther, Err: err}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return &UploadError{Kind: FailConnection, Err: err}
 	}
 	defer resp.Body.Close()
 	slurp, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -138,5 +177,9 @@ func postJSON(client *http.Client, url string, body []byte) error {
 	if msg == "" {
 		msg = resp.Status
 	}
-	return fmt.Errorf("upload %s", msg)
+	kind := FailOther
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		kind = FailPassword
+	}
+	return &UploadError{Kind: kind, Err: fmt.Errorf("upload %s", msg)}
 }

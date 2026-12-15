@@ -13,8 +13,11 @@ const (
 	MonitorsPath      = "/etc/xgbackup/monitors.json"
 	MonitorAuthPath   = "/etc/xgbackup/monitor-auth.json"
 	MonitorResultPath = "/var/lib/xgbackup/monitor-upload.json"
+	CopyJobPath       = "/var/lib/xgbackup/copy-job.json"
 	DefaultPool       = "/xgback"
 	KeysDir           = "/etc/xgbackup/clients"
+	SecurityUser      = "user"
+	SecuritySecure    = "secure"
 )
 
 var ScheduleNames = []string{"hourly", "daily", "weekly", "monthly", "yearly"}
@@ -22,6 +25,37 @@ var ScheduleNames = []string{"hourly", "daily", "weekly", "monthly", "yearly"}
 type Schedule struct {
 	Enabled bool `json:"enabled"`
 	Keep    int  `json:"keep"`
+}
+
+// GroupPolicy is the snapshot frequency and retention for one folder group.
+// Frequency is "daily" or "hourly". Hourly keep applies only when frequency is hourly.
+type GroupPolicy struct {
+	Frequency string `json:"frequency"`
+	Hourly    int    `json:"hourly"`
+	Daily     int    `json:"daily"`
+	Weekly    int    `json:"weekly"`
+	Monthly   int    `json:"monthly"`
+	Yearly    int    `json:"yearly"`
+}
+
+// FolderGroup is one btrfs subvolume and the folders inside it.
+type FolderGroup struct {
+	Name   string      `json:"name"`
+	Policy GroupPolicy `json:"policy"`
+}
+
+// VaultFolder is a drop folder. It has one drop account.
+type VaultFolder struct {
+	Group       string `json:"group"`
+	Name        string `json:"name"`
+	DropAccount string `json:"drop_account"`
+}
+
+// AccessAccount reads live folders and the same path in snapshots.
+// Folders is "all" or group/name entries.
+type AccessAccount struct {
+	Name    string   `json:"name"`
+	Folders []string `json:"folders"`
 }
 
 type RestoreRule struct {
@@ -50,18 +84,24 @@ type UIConfig struct {
 	SMBFilter     string `json:"smb_filter,omitempty"`
 	MonitorUpload bool   `json:"monitor_upload,omitempty"`
 	MonitorTag    string `json:"monitor_tag,omitempty"`
+	TestingRepo   bool   `json:"testing_repo,omitempty"`
+	NTPEnabled    bool   `json:"ntp_enabled,omitempty"`
 }
 
 type Config struct {
-	Pool         string              `json:"pool"`
-	VaultID      string              `json:"vault_id"`
-	Schedules    map[string]Schedule `json:"schedules"`
-	SetupUsers   []string            `json:"setup_users,omitempty"`
-	Restore      []RestoreRule       `json:"restore,omitempty"`
-	Web          WebConfig           `json:"web,omitempty"`
-	SMBAllow     []string            `json:"smb_allow,omitempty"`
-	SMBAllowMode string              `json:"smb_allow_mode,omitempty"`
-	UI           UIConfig            `json:"ui,omitempty"`
+	Pool           string              `json:"pool"`
+	VaultID        string              `json:"vault_id"`
+	Schedules      map[string]Schedule `json:"schedules"`
+	SetupUsers     []string            `json:"setup_users,omitempty"`
+	Restore        []RestoreRule       `json:"restore,omitempty"`
+	Web            WebConfig           `json:"web,omitempty"`
+	SMBAllow       []string            `json:"smb_allow,omitempty"`
+	SMBAllowMode   string              `json:"smb_allow_mode,omitempty"`
+	UI             UIConfig            `json:"ui,omitempty"`
+	Groups         []FolderGroup       `json:"groups,omitempty"`
+	Folders        []VaultFolder       `json:"folders,omitempty"`
+	AccessAccounts []AccessAccount     `json:"access_accounts,omitempty"`
+	Security       string              `json:"security,omitempty"`
 }
 
 func (c Config) EffectiveWeb() WebConfig {
@@ -75,18 +115,26 @@ func (c Config) EffectiveWeb() WebConfig {
 	return w
 }
 
+func DefaultPolicy() GroupPolicy {
+	return GroupPolicy{Frequency: "daily", Hourly: 23, Daily: 6, Weekly: 3, Monthly: 11, Yearly: 10}
+}
+
 func Default(vaultID string) Config {
+	pol := DefaultPolicy()
 	return Config{
 		Pool:    DefaultPool,
 		VaultID: vaultID,
 		Schedules: map[string]Schedule{
-			"hourly":  {Enabled: false, Keep: 48},
-			"daily":   {Enabled: true, Keep: 30},
-			"weekly":  {Enabled: true, Keep: 12},
-			"monthly": {Enabled: true, Keep: 24},
-			"yearly":  {Enabled: true, Keep: 0},
+			"hourly":  {Enabled: false, Keep: pol.Hourly},
+			"daily":   {Enabled: true, Keep: pol.Daily},
+			"weekly":  {Enabled: true, Keep: pol.Weekly},
+			"monthly": {Enabled: true, Keep: pol.Monthly},
+			"yearly":  {Enabled: true, Keep: pol.Yearly},
 		},
 		SetupUsers: []string{"admin"},
+		Groups:     []FolderGroup{{Name: "main", Policy: pol}},
+		Security:   SecurityUser,
+		UI:         UIConfig{NTPEnabled: true},
 	}
 }
 
@@ -120,6 +168,12 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Schedules == nil {
 		cfg.Schedules = Default("").Schedules
+	}
+	if len(cfg.Groups) == 0 {
+		cfg.Groups = Default("").Groups
+	}
+	if cfg.Security == "" {
+		cfg.Security = SecurityUser
 	}
 	return cfg, nil
 }

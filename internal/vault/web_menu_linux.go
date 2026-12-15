@@ -23,6 +23,13 @@ h1.brand { text-align: center; color: #1a4f8b; font-weight: 600; letter-spacing:
 .wrap { max-width: 920px; margin: 0 auto 2em; background: #fff; border: 1px solid #ccc; padding: 1.2em 1.4em 1.6em; }
 h2.menu { text-align: center; letter-spacing: 0.04em; }
 .status { background: #f3f3f3; border: 1px solid #e2e2e2; padding: 0.8em 1em; margin: 0 0 1em; }
+.app { display: flex; align-items: flex-start; gap: 1em; padding: 1em; }
+nav.side { width: 230px; flex: 0 0 230px; background: #fff; border: 1px solid #ccc; padding: 0.6em 0.8em 1em; }
+nav.side a { display: block; margin: 0.25em 0; color: #1a4f8b; text-decoration: none; }
+nav.side a.top { margin-top: 0.8em; font-weight: 600; color: #111; }
+nav.side a.sub { margin-left: 0.7em; font-size: 0.92em; }
+label.testing { color: #fff; }
+label.testing.on { color: #222; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .grid a { display: block; background: #e8e8e8; border: 1px solid #ccc; padding: 0.75em; text-align: center; text-decoration: none; color: #111; }
 .grid a:hover { background: #dedede; }
@@ -75,7 +82,41 @@ func (s *webServer) shell(w http.ResponseWriter, r *http.Request, title, body st
 }
 
 func (s *webServer) page(w http.ResponseWriter, r *http.Request, title, body string) {
-	s.shell(w, r, title, `<div class="wrap"><h1 class="brand">`+html.EscapeString(s.tr(r, "title.vault"))+`</h1>`+body+`</div>`, false)
+	frame := `<div class="app">` + s.nav(r) + `<div class="wrap"><h1 class="brand">` + html.EscapeString(s.tr(r, "title.vault")) + `</h1>` + body + `</div></div>`
+	s.shell(w, r, title, frame, false)
+}
+
+func (s *webServer) nav(r *http.Request) string {
+	type item struct{ key, path, class string }
+	system := []item{
+		{"btn.network", "/network", "sub"},
+		{"btn.filters", "/filters", "sub"},
+		{"nav.timezone", "/timezone", "sub"},
+		{"btn.disks", "/disks", "sub"},
+		{"nav.security", "/security", "sub"},
+		{"btn.password", "/password", "sub"},
+		{"nav.reboot", "/reboot", "sub"},
+		{"nav.poweroff", "/poweroff", "sub"},
+	}
+	main := []item{
+		{"btn.accounts", "/accounts", "top"},
+		{"btn.cloud", "/cloud", "top"},
+		{"btn.monitor", "/monitor", "top"},
+		{"btn.upgrade", "/upgrade", "top"},
+		{"btn.copy", "/copy", "top"},
+		{"btn.view", "/browse", "top"},
+	}
+	var b strings.Builder
+	b.WriteString(`<nav class="side">`)
+	fmt.Fprintf(&b, `<a class="top" href="%s">%s</a>`, html.EscapeString(s.href(r, "/")), html.EscapeString(s.tr(r, "nav.system")))
+	for _, item := range system {
+		fmt.Fprintf(&b, `<a class="%s" href="%s">%s</a>`, item.class, html.EscapeString(s.href(r, item.path)), html.EscapeString(s.tr(r, item.key)))
+	}
+	for _, item := range main {
+		fmt.Fprintf(&b, `<a class="%s" href="%s">%s</a>`, item.class, html.EscapeString(s.href(r, item.path)), html.EscapeString(s.tr(r, item.key)))
+	}
+	fmt.Fprintf(&b, `<a class="top" href="%s">%s</a></nav>`, html.EscapeString(s.href(r, "/logout")), html.EscapeString(s.tr(r, "btn.logout")))
+	return b.String()
 }
 
 func (s *webServer) back(r *http.Request, path string) string {
@@ -145,35 +186,14 @@ func (s *webServer) home(w http.ResponseWriter, r *http.Request) {
 		disk = s.tr(r, "status.good")
 	}
 	var b strings.Builder
-	b.WriteString(`<div class="wrap">`)
-	fmt.Fprintf(&b, `<h1 class="brand">%s</h1><h2 class="menu">%s</h2>`, html.EscapeString(s.tr(r, "title.vault")), html.EscapeString(s.tr(r, "menu.main")))
+	fmt.Fprintf(&b, `<h2 class="menu">%s</h2>`, html.EscapeString(s.tr(r, "menu.main")))
 	fmt.Fprintf(&b, `<div class="status"><div>%s: %s</div><div>%s: %s</div><div>%s: %s</div><div>%s: %s</div><div>%s: %d%% %s</div></div>`,
 		html.EscapeString(s.tr(r, "status.version")), html.EscapeString(st.Version),
 		html.EscapeString(s.tr(r, "status.snap")), html.EscapeString(snap),
 		html.EscapeString(s.tr(r, "status.backup")), html.EscapeString(backup),
 		html.EscapeString(s.tr(r, "status.disk")), html.EscapeString(disk),
 		html.EscapeString(s.tr(r, "status.space")), st.DiskUsedPercent, html.EscapeString(s.tr(r, "status.used")))
-	b.WriteString(`<div class="grid">`)
-	for _, item := range []struct{ key, path string }{
-		{"btn.filters", "/filters"},
-		{"btn.vpn", "/vpn"},
-		{"btn.accounts", "/accounts"},
-		{"btn.cloud", "/cloud"},
-		{"btn.snapshots", "/snapshots"},
-		{"nav.timezone", "/timezone"},
-		{"btn.view", "/browse"},
-		{"btn.access", "/access"},
-		{"btn.upgrade", "/upgrade"},
-		{"btn.network", "/network"},
-		{"btn.password", "/password"},
-		{"btn.disks", "/disks"},
-		{"btn.copy", "/copy"},
-		{"btn.monitor", "/monitor"},
-	} {
-		fmt.Fprintf(&b, `<a href="%s">%s</a>`, html.EscapeString(s.href(r, item.path)), html.EscapeString(s.tr(r, item.key)))
-	}
-	fmt.Fprintf(&b, `</div><p class="foot"><a href="%s">%s</a></p></div>`, html.EscapeString(s.href(r, "/logout")), html.EscapeString(s.tr(r, "btn.logout")))
-	s.shell(w, r, s.tr(r, "title.vault"), b.String(), true)
+	s.page(w, r, s.tr(r, "title.vault"), b.String())
 }
 
 func (s *webServer) filters(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +337,16 @@ func (s *webServer) upgrade(w http.ResponseWriter, r *http.Request) {
 		if day == "" {
 			day = "Sun"
 		}
+		if err := SetTestingRepo(r.FormValue("testing") == "yes"); err != nil {
+			s.page(w, r, s.tr(r, "btn.upgrade"), `<p>`+html.EscapeString(err.Error())+`</p>`+s.back(r, "/upgrade"))
+			return
+		}
+		if r.FormValue("action") == "now" {
+			if err := UpgradeNow(); err != nil {
+				s.page(w, r, s.tr(r, "btn.upgrade"), `<p>`+html.EscapeString(err.Error())+`</p>`+s.back(r, "/upgrade"))
+				return
+			}
+		}
 		if err := applyUpgradeSchedule(mode, when, day); err != nil {
 			s.page(w, r, s.tr(r, "btn.upgrade"), `<p>`+html.EscapeString(err.Error())+`</p>`+s.back(r, "/upgrade"))
 			return
@@ -352,7 +382,15 @@ func (s *webServer) upgrade(w http.ResponseWriter, r *http.Request) {
 		}
 		extra += `<option value="` + name + `"` + sel + `>` + name + `</option>`
 	}
+	testClass := "testing"
+	testChecked := ""
+	if s.cfg.UI.TestingRepo {
+		testClass = "testing on"
+		testChecked = " checked"
+	}
 	extra += `</select></p><p>` + html.EscapeString(when) + ` - ` + html.EscapeString(windowEnd(when)) + `</p>`
+	extra += `<p><label class="` + testClass + `"><input type="checkbox" name="testing" value="yes"` + testChecked + ` onchange="this.parentNode.className=this.checked?'testing on':'testing'"> Use testing repository</label></p>`
+	extra += `<p><button type="submit" name="action" value="now">Upgrade now</button></p>`
 	s.page(w, r, s.tr(r, "btn.upgrade"), s.modeForm(r, "/upgrade", mode, []struct{ value, key string }{
 		{"off", "up.disable"},
 		{"nightly", "up.nightly"},
@@ -390,14 +428,20 @@ func (s *webServer) timezone(w http.ResponseWriter, r *http.Request) {
 		switch r.FormValue("action") {
 		case "zone":
 			err = setZone(strings.TrimSpace(r.FormValue("zone")))
-		case "ntp":
-			err = saveNTP(r.FormValue("ntp"))
-		case "sync":
+		case "ntp", "sync":
+			enabled := r.FormValue("ntp_on") == "yes"
 			server := strings.TrimSpace(r.FormValue("ntp"))
-			if server != "" {
-				err = saveNTP(server)
+			if server == "" {
+				server = "pool.ntp.org"
+			}
+			_ = s.saveUI(func(cfg *config.Config) { cfg.UI.NTPEnabled = enabled })
+			if !enabled {
+				err = run("timedatectl", "set-ntp", "false")
 			} else {
-				err = run("systemctl", "restart", "systemd-timesyncd")
+				err = saveNTP(server)
+				if err == nil && r.FormValue("action") == "sync" {
+					err = run("systemctl", "restart", "systemd-timesyncd")
+				}
 			}
 		default:
 			err = fmt.Errorf("unknown action")
@@ -411,14 +455,39 @@ func (s *webServer) timezone(w http.ResponseWriter, r *http.Request) {
 	}
 	zone, err := currentZone()
 	if err != nil {
-		zone = err.Error()
+		zone = "UTC"
+	}
+	zones, _ := listZones()
+	var zoneBox strings.Builder
+	zoneBox.WriteString(`<select name="zone">`)
+	found := false
+	for _, name := range zones {
+		sel := ""
+		if name == zone {
+			sel = " selected"
+			found = true
+		}
+		fmt.Fprintf(&zoneBox, `<option value="%s"%s>%s</option>`, html.EscapeString(name), sel, html.EscapeString(name))
+	}
+	if !found && zone != "" {
+		fmt.Fprintf(&zoneBox, `<option value="%s" selected>%s</option>`, html.EscapeString(zone), html.EscapeString(zone))
+	}
+	zoneBox.WriteString(`</select>`)
+	server := ntpServer()
+	if server == "" {
+		server = "pool.ntp.org"
+	}
+	ntpOn := ""
+	if s.cfg.UI.NTPEnabled || ntpServer() != "" {
+		ntpOn = " checked"
 	}
 	body := s.clockBlock(r) + `<form method="post" action="` + html.EscapeString(s.href(r, "/timezone")) + `?from=` + html.EscapeString(back) + `">
-<p>` + html.EscapeString(s.tr(r, "tz.current")) + ` <input name="zone" value="` + html.EscapeString(zone) + `" size="32"></p>
+<p>` + html.EscapeString(s.tr(r, "tz.current")) + ` ` + zoneBox.String() + `</p>
 <input type="hidden" name="action" value="zone">
 <p><button type="submit">` + html.EscapeString(s.tr(r, "tz.set")) + `</button></p></form>
 <form method="post" action="` + html.EscapeString(s.href(r, "/timezone")) + `?from=` + html.EscapeString(back) + `">
-<p>` + html.EscapeString(s.tr(r, "ntp.server")) + ` <input name="ntp" value="` + html.EscapeString(ntpServer()) + `" size="32"></p>
+<p><label class="choice"><input type="checkbox" name="ntp_on" value="yes"` + ntpOn + `> Enable</label></p>
+<p>` + html.EscapeString(s.tr(r, "ntp.server")) + ` <input name="ntp" value="` + html.EscapeString(server) + `" size="32"></p>
 <p><button type="submit" name="action" value="ntp">` + html.EscapeString(s.tr(r, "ntp.save")) + `</button>
 <button type="submit" name="action" value="sync">` + html.EscapeString(s.tr(r, "ntp.sync")) + `</button></p></form>` + s.back(r, back)
 	s.page(w, r, s.tr(r, "nav.timezone"), body)
@@ -538,6 +607,15 @@ func (s *webServer) monitor(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
 		}
+		if r.FormValue("action") == "check" {
+			msg, err := MonitorCheck()
+			text := msg
+			if err != nil {
+				text = msg + ": " + err.Error()
+			}
+			s.page(w, r, s.tr(r, "btn.monitor"), `<p>`+html.EscapeString(text)+`</p>`+s.back(r, "/monitor"))
+			return
+		}
 		tag := r.FormValue("tag")
 		if _, ok := tags[tag]; !ok {
 			s.page(w, r, s.tr(r, "btn.monitor"), `<p>`+html.EscapeString(s.tr(r, "mon.bad"))+`</p>`+s.back(r, "/monitor"))
@@ -612,6 +690,7 @@ func (s *webServer) monitor(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(&b, `<option value="%s"%s>%s</option>`, html.EscapeString(name), sel, html.EscapeString(name))
 	}
 	fmt.Fprintf(&b, `</select></p><p><button type="submit">%s</button></p></form>`, html.EscapeString(s.tr(r, "filter.save")))
+	fmt.Fprintf(&b, `<form method="post" action="%s"><p><button type="submit" name="action" value="check">Check connection</button></p></form>`, html.EscapeString(s.href(r, "/monitor")))
 	b.WriteString(s.back(r, "/"))
 	s.page(w, r, s.tr(r, "btn.monitor"), b.String())
 }

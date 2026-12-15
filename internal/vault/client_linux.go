@@ -15,24 +15,23 @@ func ListClients(pool string) ([]string, error) {
 	if err := migrateKeys(); err != nil {
 		return nil, err
 	}
-	dir := dropRoot(pool)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
 	var names []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+	for _, g := range knownGroupNames(pool) {
+		entries, err := os.ReadDir(groupVol(pool, g))
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
 		}
-		name := e.Name()
-		if err := validateClient(name); err != nil {
-			continue
-		}
-		if st, err := os.Stat(dropDir(pool, name)); err == nil && st.IsDir() {
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if err := validateClient(name); err != nil {
+				continue
+			}
 			names = append(names, name)
 		}
 	}

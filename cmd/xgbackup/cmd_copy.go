@@ -12,6 +12,16 @@ import (
 )
 
 func cmdCopy(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "run":
+			return vault.RunCopyJob()
+		case "start":
+			return vault.StartCopyJob()
+		case "status":
+			return vault.PrintCopyJob()
+		}
+	}
 	fs := flag.NewFlagSet("copy", flag.ContinueOnError)
 	from := fs.String("from", "", "local pool path, the directory that contains clients/")
 	host := fs.String("host", "", "remote vault address")
