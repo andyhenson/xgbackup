@@ -1,0 +1,33 @@
+#include <tunables/global>
+
+profile xgbackup /usr/bin/xgbackup flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  capability,
+  network,
+  mount,
+  remount,
+  umount,
+
+  /usr/bin/xgbackup mr,
+  /usr/bin/** ix,
+  /usr/sbin/** ix,
+  /bin/** ix,
+  /sbin/** ix,
+  /usr/lib/xgbackup/** rix,
+
+  /xgback/** rwlk,
+  /etc/xgbackup/** rwlk,
+  /etc/ssh/** rwl,
+  /etc/fstab rw,
+  /etc/apparmor.d/** r,
+  /var/lib/xgbackup/** rwlk,
+  /home/** rwlk,
+  /etc/** r,
+  /proc/** r,
+  /sys/** r,
+  /dev/** rw,
+  /run/** rw,
+  /tmp/** rw,
+}

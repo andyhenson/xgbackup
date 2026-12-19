@@ -2,6 +2,8 @@
 
 Open-source Linux backup vault. Windows, macOS, and Linux clients push files into a private drop area. The vault keeps read-only btrfs snapshots. A client key cannot delete that history.
 
+Install a Debian vault from the apt repository. See [docs/install.md](docs/install.md).
+
 XG Monitor (dashboard, billing, alerts) is a separate product and is not in this repository. The vault writes a status file that a monitor can read. See [docs/monitor-contract.md](docs/monitor-contract.md).
 
 ## Layout

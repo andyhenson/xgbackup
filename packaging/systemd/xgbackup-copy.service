@@ -1,0 +1,7 @@
+[Unit]
+Description=XG Backup vault copy
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/xgbackup copy run

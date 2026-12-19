@@ -1,0 +1,11 @@
+[Unit]
+Description=XG Backup nightly package upgrade
+
+[Timer]
+OnCalendar=*-*-* 18:00:00
+RandomizedDelaySec=90m
+Persistent=true
+Unit=xgbackup-upgrade.service
+
+[Install]
+WantedBy=timers.target

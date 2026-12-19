@@ -15,20 +15,46 @@ func Init(device string) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
-	dev, err := resolveDevice(device)
-	if err != nil {
+	if err := ensureAdmin(); err != nil {
 		return err
 	}
 	pool := config.DefaultPool
-	if err := assertSafePoolDevice(dev, pool); err != nil {
-		return err
-	}
 	if err := os.MkdirAll("/var/lib/xgbackup", 0o755); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(pool, 0o755); err != nil {
 		return err
 	}
+	dev := ""
+	if device != "" {
+		var err error
+		dev, err = resolveDevice(device)
+		if err != nil {
+			return err
+		}
+		if err := assertSafePoolDevice(dev, pool); err != nil {
+			return err
+		}
+		if err := mountOrFormat(dev, pool); err != nil {
+			return err
+		}
+		if err := EnsureGroup(pool, "main"); err != nil {
+			return err
+		}
+		if err := mkdirRoot(snapsRoot(pool), 0o750); err != nil {
+			return err
+		}
+		if err := mkdirRoot(restoreDir(pool), 0o755); err != nil {
+			return err
+		}
+		if err := mkdirRoot(pool+"/jail", 0o755); err != nil {
+			return err
+		}
+	}
+	return finishInit(pool, dev)
+}
+
+func mountOrFormat(dev, pool string) error {
 	mounted, err := mountPoint(dev)
 	if err != nil {
 		return err
@@ -37,43 +63,26 @@ func Init(device string) error {
 	switch {
 	case mounted == pool:
 		fmt.Printf("pool already mounted at %s\n", pool)
+		return nil
 	case mounted != "":
 		return fmt.Errorf("%s is mounted at %s", dev, mounted)
 	case fsType == "":
 		if err := run("mkfs.btrfs", "-L", "xgbackup", dev); err != nil {
 			return err
 		}
-		if err := mountPool(dev, pool); err != nil {
-			return err
-		}
+		return mountPool(dev, pool)
 	case fsType == "btrfs":
 		label, _ := blkid(dev, "LABEL")
 		if label != "" && label != "xgbackup" {
 			return fmt.Errorf("refusing to mount %s: btrfs label is %q", dev, label)
 		}
-		if err := mountPool(dev, pool); err != nil {
-			return err
-		}
+		return mountPool(dev, pool)
 	default:
 		return fmt.Errorf("refusing to format %s: existing filesystem %s", dev, fsType)
 	}
-	if _, err := os.Stat(dropRoot(pool)); os.IsNotExist(err) {
-		if err := run("btrfs", "subvolume", "create", dropRoot(pool)); err != nil {
-			return err
-		}
-	}
-	if err := os.Chmod(dropRoot(pool), 0o711); err != nil {
-		return err
-	}
-	if err := mkdirRoot(snapsRoot(pool), 0o750); err != nil {
-		return err
-	}
-	if err := mkdirRoot(restoreDir(pool), 0o755); err != nil {
-		return err
-	}
-	if err := mkdirRoot(pool+"/jail", 0o755); err != nil {
-		return err
-	}
+}
+
+func finishInit(pool, dev string) error {
 	cfg, err := config.Load(config.ConfigPath)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -86,6 +95,7 @@ func Init(device string) error {
 		cfg = config.Default(id)
 	}
 	cfg.Pool = pool
+	cfg.SetupUsers = useAdmin(cfg.SetupUsers)
 	if cfg.VaultID == "" {
 		id, err := newVaultID()
 		if err != nil {
@@ -99,17 +109,21 @@ func Init(device string) error {
 	if err := installSSHD(pool); err != nil {
 		return err
 	}
-	key, err := AddClient(pool, "xgb-demo")
-	if err != nil {
-		return err
+	if dev != "" {
+		if err := EnsureGroup(pool, "main"); err != nil {
+			return err
+		}
 	}
 	if err := enableTimers(); err != nil {
 		return err
 	}
+	_ = run("systemctl", "enable", "--now", "xgbackup-web.service")
 	fmt.Printf("vault %s\n", cfg.VaultID)
-	fmt.Printf("pool %s on %s\n", pool, dev)
-	fmt.Printf("demo client xgb-demo\n")
-	fmt.Printf("demo key %s\n", key)
+	if dev != "" {
+		fmt.Printf("pool %s on %s\n", pool, dev)
+	} else {
+		fmt.Printf("pool %s has no btrfs volume yet\n", pool)
+	}
 	return nil
 }
 

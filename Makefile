@@ -1,4 +1,4 @@
-VERSION := 0.7.0
+VERSION := 0.9.0
 STAGE := packaging/out/stage
 DESTDIR ?=
 
@@ -18,6 +18,7 @@ install: build
 	install -m 755 bin/xgbackup bin/xgbackup-sync $(DESTDIR)/usr/bin
 	install -d $(DESTDIR)/usr/lib/systemd/system
 	install -m 644 packaging/systemd/xgbackup-snapshot@.service $(DESTDIR)/usr/lib/systemd/system/
+	install -m 644 packaging/systemd/xgbackup-monitor-upload.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-snapshot-hourly.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-snapshot-daily.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-snapshot-weekly.timer $(DESTDIR)/usr/lib/systemd/system/
@@ -26,13 +27,22 @@ install: build
 	install -m 644 packaging/systemd/xgbackup-cloud.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-cloud.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-web.service $(DESTDIR)/usr/lib/systemd/system/
+	install -m 644 packaging/systemd/xgbackup-copy.service $(DESTDIR)/usr/lib/systemd/system/
+	install -d $(DESTDIR)/etc/apparmor.d
+	install -m 644 packaging/apparmor/usr.bin.xgbackup $(DESTDIR)/etc/apparmor.d/usr.bin.xgbackup
+	install -m 644 packaging/apparmor/xgbackup-web $(DESTDIR)/etc/apparmor.d/xgbackup-web
+	install -m 644 packaging/systemd/xgbackup-upgrade.service $(DESTDIR)/usr/lib/systemd/system/
+	install -m 644 packaging/systemd/xgbackup-upgrade.timer $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-query.service $(DESTDIR)/usr/lib/systemd/system/
 	install -m 644 packaging/systemd/xgbackup-menu.service $(DESTDIR)/usr/lib/systemd/system/
-	install -d $(DESTDIR)/usr/lib/xgbackup $(DESTDIR)/etc/sudoers.d
+	install -d $(DESTDIR)/usr/bin $(DESTDIR)/usr/lib/xgbackup $(DESTDIR)/etc/sudoers.d
 	install -m 755 packaging/ssh-shell $(DESTDIR)/usr/lib/xgbackup/ssh-shell
+	install -m 755 packaging/xgbackup-menu $(DESTDIR)/usr/bin/xgbackup-menu
 	install -m 440 packaging/sudoers $(DESTDIR)/etc/sudoers.d/xgbackup
+	install -d $(DESTDIR)/usr/share/xgbackup
+	install -m 644 packaging/monitors.json $(DESTDIR)/usr/share/xgbackup/monitors.json
 	install -d $(DESTDIR)/usr/share/doc/xgbackup
-	install -m 644 README.md LICENSE docs/install.md docs/commands.md docs/status.md docs/restore.md docs/vpn-offsite.md docs/hardening.md docs/monitor-contract.md docs/ui.md $(DESTDIR)/usr/share/doc/xgbackup/
+	install -m 644 README.md LICENSE docs/install.md docs/commands.md docs/status.md docs/restore.md docs/vpn-offsite.md docs/hardening.md docs/monitor-contract.md docs/ui.md docs/upgrade.md docs/web-stubs.md $(DESTDIR)/usr/share/doc/xgbackup/
 
 stage: build
 	rm -rf $(STAGE)

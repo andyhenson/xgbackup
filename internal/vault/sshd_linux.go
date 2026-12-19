@@ -45,8 +45,17 @@ Match Group xgbackup-clients
     PermitTTY no
     AllowAgentForwarding no
     PasswordAuthentication no
+Match Group xgbackup-access
+    ChrootDirectory %s/access/%%u
+    ForceCommand internal-sftp -R
+    AllowTcpForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    PermitTTY no
+    AllowAgentForwarding no
+    PasswordAuthentication no
 # END xgbackup
-`, pool)
+`, pool, pool)
 	content := string(data)
 	content = replaceSubsystem(content)
 	const begin = "# BEGIN xgbackup\n"

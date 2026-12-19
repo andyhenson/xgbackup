@@ -5,16 +5,23 @@ package vault
 import (
 	"fmt"
 	"os"
-	"os/user"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/xgbackup/xgbackup/internal/config"
+	"github.com/xgbackup/xgbackup/internal/monitor"
 	"github.com/xgbackup/xgbackup/internal/retain"
 )
 
 func Snapshot(schedule string) error {
+	return SnapshotGroup(schedule, "")
+}
+
+// SnapshotGroup snapshots one folder group, or every group when group is empty.
+// hourly runs only for groups whose frequency is hourly. A daily, weekly,
+// monthly, or yearly run writes the date snapshot for every group.
+func SnapshotGroup(schedule, only string) error {
 	if err := requireRoot(); err != nil {
 		return err
 	}
@@ -22,45 +29,72 @@ func Snapshot(schedule string) error {
 	if err != nil {
 		return err
 	}
-	sch, err := cfg.Schedule(schedule)
-	if err != nil {
+	if _, err := cfg.Schedule(schedule); err != nil && schedule != "hourly" && schedule != "daily" && schedule != "weekly" && schedule != "monthly" && schedule != "yearly" {
 		return err
 	}
-	if !sch.Enabled {
-		fmt.Printf("%s snapshots are disabled\n", schedule)
+	if schedule != "hourly" && schedule != "daily" && schedule != "weekly" && schedule != "monthly" && schedule != "yearly" {
+		return fmt.Errorf("unknown schedule %s", schedule)
+	}
+	groups := cfg.Groups
+	if len(groups) == 0 {
+		groups = config.Default("").Groups
+	}
+	did := false
+	for _, g := range groups {
+		if only != "" && g.Name != only {
+			continue
+		}
+		if schedule == "hourly" && g.Policy.Frequency != "hourly" {
+			fmt.Printf("%s snapshots are daily\n", g.Name)
+			continue
+		}
+		if err := snapshotOne(cfg, g.Name, schedule); err != nil {
+			return err
+		}
+		did = true
+	}
+	if only != "" && !did {
+		return fmt.Errorf("no folder group %s", only)
+	}
+	if err := RebuildAccessViews(cfg.Pool); err != nil {
+		return err
+	}
+	if err := WriteStatus(cfg); err != nil {
+		return err
+	}
+	if did && monitor.ScheduleUploads(schedule) {
+		noteMonitorUpload(cfg)
+	}
+	return nil
+}
+
+func snapshotOne(cfg config.Config, group, schedule string) error {
+	vol := groupVol(cfg.Pool, group)
+	if _, err := os.Stat(vol); err != nil {
+		fmt.Printf("%s has no subvolume yet\n", group)
 		return nil
 	}
-	if schedule != "yearly" && sch.Keep < 1 {
-		return fmt.Errorf("keep for %s must be at least 1", schedule)
+	if err := mkdirRoot(groupSnapRoot(cfg.Pool, group), 0o750); err != nil {
+		return err
 	}
-	clients, err := ListClients(cfg.Pool)
+	clients, err := folderNames(cfg.Pool, group)
 	if err != nil {
 		return err
-	}
-	if err := mkdirRoot(snapsRoot(cfg.Pool), 0o750); err != nil {
-		return err
-	}
-	if grp, err := user.LookupGroup("xgbackup"); err == nil {
-		_ = run("chgrp", grp.Gid, snapsRoot(cfg.Pool))
-	}
-	if len(clients) == 0 {
-		fmt.Println("no clients")
-		return nil
 	}
 	snap, err := snapshotName(schedule, time.Now().UTC())
 	if err != nil {
 		return err
 	}
-	dest := snapshotTree(cfg.Pool, snap)
+	dest := groupSnapshot(cfg.Pool, group, snap)
 	if _, err := os.Stat(dest); os.IsNotExist(err) {
-		if err := run("btrfs", "subvolume", "snapshot", "-r", dropRoot(cfg.Pool), dest); err != nil {
+		if err := run("btrfs", "subvolume", "snapshot", "-r", vol, dest); err != nil {
 			return err
 		}
-		fmt.Printf("snapshot %s\n", snap)
+		fmt.Printf("snapshot %s/%s\n", group, snap)
 	} else if err != nil {
 		return err
 	} else {
-		fmt.Printf("snapshot %s already exists\n", snap)
+		fmt.Printf("snapshot %s/%s already exists\n", group, snap)
 	}
 	st, err := loadState()
 	if err != nil {
@@ -74,13 +108,28 @@ func Snapshot(schedule string) error {
 		}
 		fmt.Printf("%s snapshot %s\n", name, snap)
 	}
-	if err := pruneSnapshots(cfg); err != nil {
-		return err
-	}
 	if err := saveState(st); err != nil {
 		return err
 	}
-	return WriteStatus(cfg)
+	return pruneGroup(cfg, group)
+}
+
+func folderNames(pool, group string) ([]string, error) {
+	entries, err := os.ReadDir(groupVol(pool, group))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && validateClient(e.Name()) == nil {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 func snapshotName(schedule string, now time.Time) (string, error) {
@@ -94,26 +143,17 @@ func snapshotName(schedule string, now time.Time) (string, error) {
 	}
 }
 
-func pruneSnapshots(cfg config.Config) error {
-	names, err := snapshotNames(snapsRoot(cfg.Pool))
+func pruneGroup(cfg config.Config, group string) error {
+	names, err := listGroupSnapshots(cfg.Pool, group)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
 		return err
 	}
-	pol := retain.Policy{
-		DailyOn: cfg.Schedules["daily"].Enabled, DailyKeep: cfg.Schedules["daily"].Keep,
-		WeeklyOn: cfg.Schedules["weekly"].Enabled, WeeklyKeep: cfg.Schedules["weekly"].Keep,
-		MonthlyOn: cfg.Schedules["monthly"].Enabled, MonthlyKeep: cfg.Schedules["monthly"].Keep,
-		YearlyOn: cfg.Schedules["yearly"].Enabled, YearlyKeep: cfg.Schedules["yearly"].Keep,
-		HourlyOn: cfg.Schedules["hourly"].Enabled, HourlyKeep: cfg.Schedules["hourly"].Keep,
-	}
+	pol := retainPolicy(policyOf(cfg, group))
 	for _, old := range retain.Drop(names, pol) {
-		if err := deleteSnapshotTree(snapshotTree(cfg.Pool, old)); err != nil {
+		if err := deleteSnapshotTree(groupSnapshot(cfg.Pool, group, old)); err != nil {
 			return err
 		}
-		fmt.Printf("pruned %s\n", old)
+		fmt.Printf("pruned %s/%s\n", group, old)
 	}
 	return nil
 }
@@ -157,7 +197,7 @@ func deleteSnapshotTree(dir string) error {
 }
 
 func newestSnapshotForClient(pool, client string) (string, error) {
-	names, err := snapshotNames(snapsRoot(pool))
+	names, err := listAllSnapshots(pool)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil

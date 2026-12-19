@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/xgbackup/xgbackup/internal/config"
+	"github.com/xgbackup/xgbackup/internal/version"
 )
 
 type ClientStatus struct {
@@ -31,12 +32,17 @@ type CloudReport struct {
 }
 
 type Status struct {
-	VaultID        string         `json:"vault_id"`
-	Time           string         `json:"time"`
-	PoolFreeBytes  uint64         `json:"pool_free_bytes"`
-	PoolTotalBytes uint64         `json:"pool_total_bytes"`
-	Clients        []ClientStatus `json:"clients"`
-	Cloud          []CloudReport  `json:"cloud,omitempty"`
+	VaultID         string         `json:"vault_id"`
+	Time            string         `json:"time"`
+	Version         string         `json:"version"`
+	LatestSnapshot  string         `json:"latest_snapshot"`
+	BackupStatus    string         `json:"backup_status"`
+	DiskStatus      string         `json:"disk_status"`
+	DiskUsedPercent int            `json:"disk_used_percent"`
+	PoolFreeBytes   uint64         `json:"pool_free_bytes"`
+	PoolTotalBytes  uint64         `json:"pool_total_bytes"`
+	Clients         []ClientStatus `json:"clients"`
+	Cloud           []CloudReport  `json:"cloud,omitempty"`
 }
 
 func WriteStatus(cfg config.Config) error {
@@ -60,9 +66,32 @@ func WriteStatus(cfg config.Config) error {
 }
 
 func BuildStatus(cfg config.Config) (Status, error) {
+	out := Status{
+		VaultID:      cfg.VaultID,
+		Time:         time.Now().UTC().Format(time.RFC3339),
+		Version:      version.Version,
+		BackupStatus: "good",
+		DiskStatus:   "good",
+		Clients:      []ClientStatus{},
+	}
 	free, total, err := poolSpace(cfg.Pool)
 	if err != nil {
-		return Status{}, err
+		out.DiskStatus = err.Error()
+	} else {
+		out.PoolFreeBytes = free
+		out.PoolTotalBytes = total
+		if total > 0 {
+			out.DiskUsedPercent = int((total - free) * 100 / total)
+		}
+	}
+	if names, err := snapshotNames(snapsRoot(cfg.Pool)); err == nil {
+		latest := ""
+		for _, name := range names {
+			if strings.HasPrefix(name, "snap-") && name > latest {
+				latest = name
+			}
+		}
+		out.LatestSnapshot = latest
 	}
 	state, err := loadState()
 	if err != nil {
@@ -70,15 +99,15 @@ func BuildStatus(cfg config.Config) (Status, error) {
 	}
 	names, err := ListClients(cfg.Pool)
 	if err != nil {
-		return Status{}, err
+		out.BackupStatus = err.Error()
+		cloud, cerr := cloudReports(state)
+		if cerr != nil {
+			return Status{}, cerr
+		}
+		out.Cloud = cloud
+		return out, nil
 	}
-	out := Status{
-		VaultID:        cfg.VaultID,
-		Time:           time.Now().UTC().Format(time.RFC3339),
-		PoolFreeBytes:  free,
-		PoolTotalBytes: total,
-		Clients:        []ClientStatus{},
-	}
+	var problems []string
 	for _, name := range names {
 		cs := state.Clients[name]
 		newest, err := newestSnapshotForClient(cfg.Pool, name)
@@ -100,6 +129,16 @@ func BuildStatus(cfg config.Config) (Status, error) {
 			}
 		}
 		out.Clients = append(out.Clients, item)
+		if !item.LastSnapshotOK {
+			msg := item.LastError
+			if msg == "" {
+				msg = name
+			}
+			problems = append(problems, name+": "+msg)
+		}
+	}
+	if len(problems) > 0 {
+		out.BackupStatus = strings.Join(problems, "; ")
 	}
 	cloud, err := cloudReports(state)
 	if err != nil {
@@ -152,6 +191,11 @@ func statusText(cfg config.Config) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "vault %s\n", st.VaultID)
+	fmt.Fprintf(&b, "version %s\n", st.Version)
+	fmt.Fprintf(&b, "latest_snapshot %s\n", emptyDash(st.LatestSnapshot))
+	fmt.Fprintf(&b, "backup_status %s\n", st.BackupStatus)
+	fmt.Fprintf(&b, "disk_status %s\n", st.DiskStatus)
+	fmt.Fprintf(&b, "disk_used_percent %d\n", st.DiskUsedPercent)
 	fmt.Fprintf(&b, "pool %s\n", cfg.Pool)
 	fmt.Fprintf(&b, "free %d bytes of %d\n", st.PoolFreeBytes, st.PoolTotalBytes)
 	if len(st.Clients) == 0 {

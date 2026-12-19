@@ -20,6 +20,7 @@ import (
 
 	"github.com/xgbackup/xgbackup/internal/access"
 	"github.com/xgbackup/xgbackup/internal/config"
+	"github.com/xgbackup/xgbackup/internal/i18n"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -28,7 +29,6 @@ const (
 	sessionCookie = "xgbackup_session"
 	devicePath    = "/var/lib/xgbackup/web-devices.json"
 	approvePath   = "/var/lib/xgbackup/web-approve.json"
-	restoreRoot   = "/xgback/restore"
 )
 
 type webServer struct {
@@ -98,58 +98,102 @@ func ApproveWeb() error {
 }
 
 func (s *webServer) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/" {
+		http.Redirect(w, r, "/"+i18n.Match(r.Header.Get("Accept-Language"))+"/", http.StatusSeeOther)
+		return
+	}
+	lang, rest, ok := i18n.Split(r.URL.Path)
+	if !ok {
+		http.Redirect(w, r, "/en"+r.URL.Path, http.StatusSeeOther)
+		return
+	}
+	r = r.WithContext(i18n.With(r.Context(), lang))
+	r.URL.Path = rest
 	if !s.allowIP(r) {
 		http.Error(w, "address not allowed", http.StatusForbidden)
 		return
 	}
-	if r.URL.Path == "/approve" {
+	if rest == "/approve" {
 		s.approve(w, r)
 		return
 	}
 	if s.needs("cookie") && !s.deviceOK(r) {
-		s.page(w, "Approve this browser", `<p>This browser needs a cookie approved from the vault console.</p>
-<form method="post" action="/approve"><label>Approval code <input name="code"></label>
+		s.page(w, r, "Approve this browser", `<p>This browser needs a cookie approved from the vault console.</p>
+<form method="post" action="`+html.EscapeString(s.href(r, "/approve"))+`"><label>Approval code <input name="code"></label>
 <button type="submit">Approve</button></form>`)
 		return
 	}
-	if r.URL.Path == "/login" {
+	if rest == "/login" {
 		s.login(w, r)
 		return
 	}
 	user, ok := s.sessionUser(r)
 	if !ok {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		http.Redirect(w, r, s.href(r, "/login"), http.StatusSeeOther)
 		return
 	}
-	if r.URL.Path == "/logout" {
+	switch {
+	case rest == "/logout":
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if r.URL.Path == "/restore" && r.Method == http.MethodPost {
-		s.restore(w, r, user)
-		return
-	}
-	if r.URL.Path == "/copy" {
-		if !access.AllowSetup(s.cfg.SetupUsers, user) {
-			http.Error(w, "setup permission is required", http.StatusForbidden)
-			return
-		}
-		s.copyPage(w, r)
-		return
-	}
-	if r.URL.Path == "/cloud" || strings.HasPrefix(r.URL.Path, "/cloud/") {
+		http.Redirect(w, r, s.href(r, "/login"), http.StatusSeeOther)
+	case rest == "/" || rest == "":
+		s.home(w, r)
+	case rest == "/filters":
+		s.filters(w, r)
+	case rest == "/vpn" || strings.HasPrefix(rest, "/vpn/"):
+		s.vpnPage(w, r)
+	case rest == "/accounts" || strings.HasPrefix(rest, "/accounts/"):
+		s.drops(w, r)
+	case rest == "/cloud" || strings.HasPrefix(rest, "/cloud/"):
 		if !access.AllowSetup(s.cfg.SetupUsers, user) {
 			http.Error(w, "setup permission is required", http.StatusForbidden)
 			return
 		}
 		s.cloudPage(w, r)
-		return
+	case rest == "/snapshots":
+		s.snapshots(w, r)
+	case rest == "/browse":
+		s.browse(w, r)
+	case rest == "/access" || strings.HasPrefix(rest, "/access/"):
+		s.accessPage(w, r)
+	case rest == "/upgrade":
+		s.upgrade(w, r)
+	case rest == "/network":
+		s.networkPage(w, r)
+	case rest == "/password":
+		s.password(w, r)
+	case rest == "/monitor":
+		s.monitor(w, r)
+	case rest == "/disks":
+		s.disksPage(w, r)
+	case rest == "/copy":
+		if !access.AllowSetup(s.cfg.SetupUsers, user) {
+			http.Error(w, "setup permission is required", http.StatusForbidden)
+			return
+		}
+		s.copyPage(w, r)
+	case rest == "/timezone":
+		s.timezone(w, r)
+	case rest == "/security":
+		s.securityPage(w, r)
+	case rest == "/reboot":
+		s.powerPage(w, r, "reboot")
+	case rest == "/poweroff":
+		s.powerPage(w, r, "poweroff")
+	case rest == "/time":
+		s.clockJSON(w, r)
+	default:
+		http.NotFound(w, r)
 	}
-	s.browse(w, r, user)
 }
 
 func (s *webServer) allowIP(r *http.Request) bool {
+	if s.web.AllowMode == "disable" {
+		return false
+	}
+	if s.web.AllowMode == "any" || (s.web.AllowMode == "" && len(s.web.AllowCIDR) == 0) {
+		return true
+	}
 	if len(s.web.AllowCIDR) == 0 {
 		return true
 	}
@@ -236,52 +280,24 @@ func (s *webServer) approve(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = os.Remove(approvePath)
 	http.SetCookie(w, &http.Cookie{Name: deviceCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: true})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}
-
-func (s *webServer) login(w http.ResponseWriter, r *http.Request) {
-	msg := ""
-	if r.Method == http.MethodPost {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "bad form", http.StatusBadRequest)
-			return
-		}
-		user, err := s.checkLogin(r.FormValue("user"), r.FormValue("password"), r.FormValue("totp"), r.FormValue("email"))
-		if err != nil {
-			msg = err.Error()
-		} else {
-			token, err := randomToken()
-			if err != nil {
-				http.Error(w, "token", http.StatusInternalServerError)
-				return
-			}
-			s.mu.Lock()
-			s.sessions[token] = user
-			s.mu.Unlock()
-			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: true})
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
-		}
-	}
-	s.page(w, "Log in", fmt.Sprintf(`<p>%s</p>
-<form method="post" action="/login">
-<label>Password <input name="password" type="password"></label>
-<button type="submit">Log in</button>
-</form>`, html.EscapeString(msg)))
+	http.Redirect(w, r, s.href(r, "/login"), http.StatusSeeOther)
 }
 
 func checkUnixPassword(user, password string) bool {
-	if password == "" {
+	if password == "" || strings.ContainsAny(password, "\x00\n") {
 		return false
 	}
-	cmd := exec.Command("/usr/sbin/unix_chkpwd", user)
-	cmd.Stdin = strings.NewReader(password)
+	// pam_unix's helper takes the user and "nonull", and reads one
+	// password from stdin ending in a NUL. Any other invocation sleeps
+	// 10 seconds and fails.
+	cmd := exec.Command("/usr/sbin/unix_chkpwd", user, "nonull")
+	cmd.Stdin = strings.NewReader(password + "\x00")
 	return cmd.Run() == nil
 }
 
 func (s *webServer) checkLogin(name, password, totp, email string) (string, error) {
-	if checkUnixPassword("menu", password) {
-		return "menu", nil
+	if checkUnixPassword("admin", password) {
+		return "admin", nil
 	}
 	users, err := loadWebUsers()
 	if err != nil {
@@ -357,7 +373,7 @@ func (s *webServer) sessionUser(r *http.Request) (string, bool) {
 	return user, ok
 }
 
-func (s *webServer) browse(w http.ResponseWriter, r *http.Request, user string) {
+func (s *webServer) browse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	snap := q.Get("snapshot")
 	client := q.Get("client")
@@ -367,29 +383,30 @@ func (s *webServer) browse(w http.ResponseWriter, r *http.Request, user string) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if snap == "" {
+		s.snapshotTable(w, r)
+		return
+	}
 	var b strings.Builder
-	b.WriteString(`<p><a href="/">snapshots</a>`)
+	fmt.Fprintf(&b, `<p><a href="%s">%s</a>`, html.EscapeString(s.href(r, "/browse")), html.EscapeString(s.tr(r, "btn.view")))
 	if snap != "" {
-		fmt.Fprintf(&b, ` / <a href="/?snapshot=%s">%s</a>`, html.EscapeString(snap), html.EscapeString(snap))
+		fmt.Fprintf(&b, ` / <a href="%s">%s</a>`, html.EscapeString(s.href(r, "/browse?snapshot="+snap)), html.EscapeString(snap))
 	}
 	if client != "" {
-		fmt.Fprintf(&b, ` / <a href="/?snapshot=%s&amp;client=%s">%s</a>`, html.EscapeString(snap), html.EscapeString(client), html.EscapeString(client))
+		fmt.Fprintf(&b, ` / <a href="%s">%s</a>`, html.EscapeString(s.href(r, "/browse?snapshot="+snap+"&client="+client)), html.EscapeString(client))
 	}
-	fmt.Fprintf(&b, `</p><p>Signed in as %s. <a href="/logout">Log out</a></p>`, html.EscapeString(user))
-	if access.AllowSetup(s.cfg.SetupUsers, user) {
-		b.WriteString(`<p><a href="/copy">Copy a vault</a></p>`)
-		b.WriteString(`<p><a href="/cloud">Cloud sources</a></p>`)
+	b.WriteString(`</p><ul>`)
+	if len(names) == 0 {
+		fmt.Fprintf(&b, `<li>%s</li>`, html.EscapeString(s.tr(r, "view.empty")))
 	}
-	b.WriteString(`<ul>`)
 	for _, name := range names {
 		nextPath := rel
-		linkName := name
 		if snap == "" {
-			fmt.Fprintf(&b, `<li><a href="/?snapshot=%s">%s</a></li>`, html.EscapeString(name), html.EscapeString(name))
+			fmt.Fprintf(&b, `<li><a href="%s">%s</a></li>`, html.EscapeString(s.href(r, "/browse?snapshot="+name)), html.EscapeString(name))
 			continue
 		}
 		if client == "" {
-			fmt.Fprintf(&b, `<li><a href="/?snapshot=%s&amp;client=%s">%s</a></li>`, html.EscapeString(snap), html.EscapeString(name), html.EscapeString(name))
+			fmt.Fprintf(&b, `<li><a href="%s">%s</a></li>`, html.EscapeString(s.href(r, "/browse?snapshot="+snap+"&client="+name)), html.EscapeString(name))
 			continue
 		}
 		if strings.HasSuffix(name, "/") {
@@ -399,92 +416,14 @@ func (s *webServer) browse(w http.ResponseWriter, r *http.Request, user string) 
 			} else {
 				nextPath = nextPath + "/" + dir
 			}
-			fmt.Fprintf(&b, `<li><a href="/?snapshot=%s&amp;client=%s&amp;path=%s">%s</a></li>`, html.EscapeString(snap), html.EscapeString(client), html.EscapeString(nextPath), html.EscapeString(linkName))
+			fmt.Fprintf(&b, `<li><a href="%s">%s</a></li>`, html.EscapeString(s.href(r, "/browse?snapshot="+snap+"&client="+client+"&path="+nextPath)), html.EscapeString(name))
 			continue
 		}
-		fileRel := name
-		if rel != "" && rel != "." {
-			fileRel = rel + "/" + name
-		}
-		if !s.canRestore(user, client, fileRel) {
-			fmt.Fprintf(&b, `<li>%s</li>`, html.EscapeString(name))
-			continue
-		}
-		fmt.Fprintf(&b, `<li>%s <form method="post" action="/restore">
-<input type="hidden" name="snapshot" value="%s">
-<input type="hidden" name="client" value="%s">
-<input type="hidden" name="path" value="%s">
-<button type="submit">Restore</button></form></li>`, html.EscapeString(name), html.EscapeString(snap), html.EscapeString(client), html.EscapeString(fileRel))
+		fmt.Fprintf(&b, `<li>%s</li>`, html.EscapeString(name))
 	}
 	b.WriteString(`</ul>`)
-	if snap != "" && client != "" && s.canRestore(user, client, rel) {
-		fmt.Fprintf(&b, `<form method="post" action="/restore">
-<input type="hidden" name="snapshot" value="%s">
-<input type="hidden" name="client" value="%s">
-<input type="hidden" name="path" value="%s">
-<button type="submit">Restore this folder</button></form>`, html.EscapeString(snap), html.EscapeString(client), html.EscapeString(blankPath(rel)))
-	}
-	if snap != "" && access.AllowSetup(s.cfg.SetupUsers, user) {
-		fmt.Fprintf(&b, `<form method="post" action="/restore">
-<input type="hidden" name="snapshot" value="%s">
-<input type="hidden" name="all" value="yes">
-<button type="submit">Restore every client</button></form>`, html.EscapeString(snap))
-	}
-	s.page(w, "XG Backup", b.String())
-}
-
-func blankPath(rel string) string {
-	if rel == "" {
-		return "."
-	}
-	return rel
-}
-
-func (s *webServer) canRestore(user, client, rel string) bool {
-	rules := make([]access.RestoreRule, len(s.cfg.Restore))
-	for i, rule := range s.cfg.Restore {
-		rules[i] = access.RestoreRule{User: rule.User, Client: rule.Client, Prefix: rule.Prefix}
-	}
-	return access.AllowRestore(s.cfg.SetupUsers, rules, user, client, rel)
-}
-
-func (s *webServer) restore(w http.ResponseWriter, r *http.Request, user string) errorWriter {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return nil
-	}
-	snap := r.FormValue("snapshot")
-	dest := filepath.Join(restoreRoot, user, time.Now().UTC().Format("20060102T150405"))
-	if r.FormValue("all") == "yes" {
-		if !access.AllowSetup(s.cfg.SetupUsers, user) {
-			http.Error(w, "setup permission is required to restore every client", http.StatusForbidden)
-			return nil
-		}
-		if err := RestoreAll(s.cfg.Pool, snap, dest); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return nil
-		}
-	} else {
-		client := r.FormValue("client")
-		rel := r.FormValue("path")
-		if !s.canRestore(user, client, rel) {
-			http.Error(w, "restore not allowed for this path", http.StatusForbidden)
-			return nil
-		}
-		if err := Restore(s.cfg.Pool, client, snap, rel, filepath.Join(dest, client)); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return nil
-		}
-	}
-	s.page(w, "Restored", fmt.Sprintf(`<p>Restored to %s</p><p><a href="/">Back</a></p>`, html.EscapeString(dest)))
-	return nil
-}
-
-type errorWriter = error
-
-func (s *webServer) page(w http.ResponseWriter, title, body string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, "<!doctype html><html><head><title>%s</title></head><body><h1>%s</h1>%s</body></html>", html.EscapeString(title), html.EscapeString(title), body)
+	b.WriteString(s.back(r, "/"))
+	s.page(w, r, s.tr(r, "btn.view"), b.String())
 }
 
 func randomToken() (string, error) {

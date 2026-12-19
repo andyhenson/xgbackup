@@ -3,7 +3,6 @@
 package vault
 
 import (
-	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -16,24 +15,23 @@ func ListClients(pool string) ([]string, error) {
 	if err := migrateKeys(); err != nil {
 		return nil, err
 	}
-	dir := dropRoot(pool)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
 	var names []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+	for _, g := range knownGroupNames(pool) {
+		entries, err := os.ReadDir(groupVol(pool, g))
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
 		}
-		name := e.Name()
-		if err := validateClient(name); err != nil {
-			continue
-		}
-		if st, err := os.Stat(dropDir(pool, name)); err == nil && st.IsDir() {
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if err := validateClient(name); err != nil {
+				continue
+			}
 			names = append(names, name)
 		}
 	}
@@ -113,21 +111,7 @@ func migrateKey(name string) error {
 }
 
 func AddClient(pool, name string) (string, error) {
-	if err := requireRoot(); err != nil {
-		return "", err
-	}
-	if err := validateClient(name); err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(pool); err != nil {
-		return "", fmt.Errorf("pool %s is not available: %w", pool, err)
-	}
-	if _, err := user.Lookup(name); err != nil {
-		if err := run("useradd", "--create-home", "--shell", "/usr/sbin/nologin", "--comment", "xgbackup client", name); err != nil {
-			return "", err
-		}
-	}
-	if err := prepareAccount(pool, name); err != nil {
+	if err := EnsureDrop(pool, name, dropSSH); err != nil {
 		return "", err
 	}
 	u, err := user.Lookup(name)

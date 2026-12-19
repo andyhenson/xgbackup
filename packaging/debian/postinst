@@ -5,22 +5,30 @@ if [ "$1" = "configure" ]; then
 		adduser --system --group --home /var/lib/xgbackup --no-create-home xgbackup || true
 	fi
 	groupadd -f xgbackup-clients || true
-	cat > /usr/bin/xgbackup-menu <<'EOF'
-#!/bin/sh
-exec /usr/bin/xgbackup menu
-EOF
-	chmod 755 /usr/bin/xgbackup-menu
-	if ! id menu >/dev/null 2>&1; then
-		useradd --create-home --shell /usr/bin/xgbackup-menu --comment "XG Backup menu" menu || true
+	groupadd -f xgbackup-access || true
+	groupadd -f xgbackup || true
+	if ! grep -qxF /usr/bin/xgbackup-menu /etc/shells; then
+		echo /usr/bin/xgbackup-menu >> /etc/shells
 	fi
-	usermod -aG xgbackup menu || true
-	usermod -aG xgbackup xgbackup || true
-	if [ -x /usr/lib/xgbackup/ssh-shell ]; then
-		grep -qxF /usr/lib/xgbackup/ssh-shell /etc/shells || echo /usr/lib/xgbackup/ssh-shell >> /etc/shells
+	if [ -x /usr/lib/xgbackup/ssh-shell ] && ! grep -qxF /usr/lib/xgbackup/ssh-shell /etc/shells; then
+		echo /usr/lib/xgbackup/ssh-shell >> /etc/shells
+	fi
+	if id menu >/dev/null 2>&1 && ! id admin >/dev/null 2>&1; then
+		usermod -l admin menu
+		usermod -d /home/admin -m admin || true
+	fi
+	if ! id admin >/dev/null 2>&1; then
+		useradd --create-home --shell /bin/bash --comment "XG Backup admin" admin || true
+	fi
+	usermod -aG xgbackup admin || true
+	usermod -c "XG Backup admin" admin || true
+	if getent group menu >/dev/null && ! getent group admin >/dev/null; then
+		groupmod -n admin menu || true
 	fi
 	if id menu >/dev/null 2>&1; then
-		usermod -s /usr/bin/xgbackup-menu menu || true
+		usermod -L menu || true
 	fi
+	usermod -aG xgbackup xgbackup || true
 	systemctl disable --now samba-ad-dc.service >/dev/null 2>&1 || true
 	systemctl daemon-reload || true
 	systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target || true
@@ -29,6 +37,11 @@ EOF
 	systemctl enable xgbackup-snapshot-monthly.timer || true
 	systemctl enable xgbackup-snapshot-yearly.timer || true
 	systemctl disable xgbackup-snapshot-hourly.timer || true
+	if [ -f /etc/xgbackup/config.json ] && grep -q '"upgrade_mode": "off"' /etc/xgbackup/config.json; then
+		systemctl disable --now xgbackup-upgrade.timer || true
+	else
+		systemctl enable --now xgbackup-upgrade.timer || true
+	fi
 	if [ -f /etc/xgbackup/cloud.json ] && grep -q '"daily": "off"' /etc/xgbackup/cloud.json; then
 		:
 	else
@@ -38,6 +51,14 @@ EOF
 	systemctl try-restart xgbackup-query.service || true
 	systemctl enable --now smbd || true
 	systemctl enable --now xgbackup-web.service || true
+	if command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -r -W /etc/apparmor.d/usr.bin.xgbackup || true
+		apparmor_parser -r -W /etc/apparmor.d/xgbackup-web || true
+	fi
 	systemctl try-restart xgbackup-web.service || true
+	mkdir -p /etc/xgbackup
+	if [ ! -f /etc/xgbackup/monitors.json ]; then
+		cp /usr/share/xgbackup/monitors.json /etc/xgbackup/monitors.json
+	fi
 fi
 exit 0

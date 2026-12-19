@@ -1,14 +1,14 @@
 # xgbackup commands
 
-`xgbackup` is the vault command. Run it with no arguments to print a short list. This page is the same list with what each command does. The installed copy is `/usr/share/doc/xgbackup/commands.md`.
+`xgbackup` is the vault command. Run it with no arguments to print a short list. The installed copy is `/usr/share/doc/xgbackup/commands.md`.
 
-The web pages and the two-screen menu call these commands. You do not need the command line for ordinary setup.
+This layout does not upgrade an older pool. Install it on a fresh machine and create a fresh btrfs volume. See [install.md](install.md).
 
 ## Who can run a command
 
 Root can run every command.
 
-A user in the group `xgbackup` can run the commands that change the vault. The `menu` account is in that group. The program re-runs itself with `sudo` for those commands, so the user does not get a root shell.
+A user in the group `xgbackup` can run the commands that change the vault. The `admin` account is in that group. The program re-runs itself with `sudo` for those commands.
 
 These commands stay as the user who typed them:
 
@@ -17,24 +17,19 @@ These commands stay as the user who typed them:
 - `xgbackup ls`
 - `xgbackup status`
 
-`ls` and `status` ask the query service for the answer. They do not need root.
-
-`xgbackup web` with no arguments is the web service. systemd starts it. `xgbackup query` is the query service. You do not run either one by hand.
-
-`xgbackup web allow` and `xgbackup smb allow` are not in the list that re-runs through sudo. Run those two with `sudo`, or change the same lists from the menu and the web pages.
-
 ## Where the files are
+
+A folder group is one btrfs subvolume. `init` creates the group `main`.
 
 | What | Path |
 | --- | --- |
-| Live files for an account | `/xgback/drop/NAME/` |
-| One night's snapshot | `/xgback/snap/snap-YYYYMMDD/NAME/` |
-| One hour's snapshot, when hourly is on | `/xgback/snap/snap-YYYYMMDDThh/NAME/` |
+| Live files for a folder | `/xgback/GROUP/FOLDER/` |
+| One snapshot of that group | `/xgback/snap/GROUP/snap-YYYYMMDD/` |
+| An hourly snapshot | `/xgback/snap/GROUP/snap-YYYYMMDDThh/` |
 | A restore written on the vault | `/xgback/restore/` |
 | Config | `/etc/xgbackup/config.json` |
-| Private key for an account | `/etc/xgbackup/clients/NAME.key` |
 
-`account` and `client` are the same command. The account name is the directory name and the Linux user name. It is lowercase letters, digits, and hyphens, and it cannot be `root`, `admin`, `menu`, or `xgbackup`.
+A drop folder has one drop account. That account is the Linux user that may write the folder. An access account reads folders, or `all`.
 
 ## Pool
 
@@ -42,35 +37,53 @@ These commands stay as the user who typed them:
 sudo xgbackup init --device /dev/nvme1n1
 ```
 
-Formats that disk as btrfs when it has no filesystem, mounts it at `/xgback`, and creates the demo account `xgb-demo`. It refuses a disk that is mounted, the partition that holds `/`, and the whole disk that contains that partition. A spare unmounted partition on the system disk is allowed, and the command warns that one disk failure then loses the operating system and the backups.
+Formats that disk as btrfs when it has no filesystem, mounts it at `/xgback`, and creates the folder group `main`. It does not create a demo account. It does not make the menu the login shell of `admin`.
 
-The demo key is `/etc/xgbackup/clients/xgb-demo.key`.
-
-## Accounts
+## Folder groups and folders
 
 ```sh
-sudo xgbackup account add NAME
-sudo xgbackup account list
+sudo xgbackup group list
+sudo xgbackup group add NAME
+sudo xgbackup group remove NAME
+sudo xgbackup group schedule NAME daily
+sudo xgbackup group schedule NAME hourly hourly 23 daily 6 weekly 3 monthly 11 yearly 10
+sudo xgbackup folder add GROUP/NAME --account USER --kind ssh
+sudo xgbackup folder list
+sudo xgbackup folder remove GROUP/NAME
 ```
 
-`account add` creates the user, `/xgback/drop/NAME`, the SSH jail for that user, and the key. It prints the key path. Copy the private key to the source machine and keep it private.
+Frequency is `daily` or `hourly`. The default keeps are hourly 23, daily 6, weekly 3, monthly 11, yearly 10. Hourly keep applies when the frequency is hourly. One `snap-YYYYMMDD` can count as daily, weekly, monthly, and yearly. It is removed only when every tier has released it.
 
-From the source machine:
+`--kind` is `ssh`, `smb`, or `cloud`. The drop account is chosen on the folder. One account can own several folders. Each folder has one drop account.
+
+`xgbackup account add NAME` still creates an SSH drop folder of that name in `main`.
+
+## Access accounts
 
 ```sh
-rsync -a -e ssh ./files/ NAME@vault:
+sudo xgbackup access list
+sudo xgbackup access setup add USER
+sudo xgbackup access restore add USER --client NAME --prefix nested
 ```
 
-The account can rsync into its own drop. It cannot list or write the snapshots. There is no `account remove` command.
+An access account can read selected folders or every folder. The web page is where that list, including `all`, is edited.
 
-After adding an account, refresh the Samba shares:
+## Snapshots
 
 ```sh
-sudo xgbackup smb sync
-sudo smbpasswd -a NAME
+sudo xgbackup snapshot --schedule daily
+sudo xgbackup snapshot --schedule hourly --group main
 ```
 
-`smb sync` writes a writable share named after each account, and a read-only share `xgbackup-snaps` of `/xgback/snap`. It prints a `smbpasswd` line for each account.
+`--schedule` is `hourly`, `daily`, `weekly`, `monthly`, or `yearly`. Daily, weekly, monthly, and yearly write `snap-YYYYMMDD` for every group. Hourly writes `snap-YYYYMMDDThh` only for groups whose frequency is hourly. `--group` limits the run to one group.
+
+## Secure mode
+
+```sh
+sudo xgbackup secure
+```
+
+This cannot be undone. It locks the `root` password and SSH login for root, enforces the AppArmor profiles, and sets the login shell of `admin` to the menu. If any other user can use sudo, the command prints that user. Until this is run, the machine is user managed and `admin` keeps a normal shell.
 
 ## This machine's address
 
@@ -78,71 +91,23 @@ sudo smbpasswd -a NAME
 sudo xgbackup net set --address 10.4.1.33 --prefix 24 --gateway 10.4.1.1 --dns 10.4.1.1
 ```
 
-All four values are required. The command writes `/etc/xgbackup/network.json`. If `/etc/xgbackup/set-ip` exists, that program is run and does the change. Otherwise NetworkManager is used when `nmcli` is installed, and otherwise `/etc/network/interfaces.d/xgbackup` is written.
-
-The menu's address screen runs this command.
-
 ## Password
 
 ```sh
 sudo xgbackup passwd
 ```
 
-Asks for one new password, at least 8 characters, with no spaces. Sets the `menu` account and the `admin` account to that password. The web login is the `menu` password.
+Sets the `admin` password. That password is the console login and the web login.
 
-## Snapshots
-
-```sh
-sudo xgbackup snapshot --schedule daily
-```
-
-`--schedule` is `hourly`, `daily`, `weekly`, `monthly`, or `yearly`. Daily, weekly, monthly, and yearly all write the same snapshot, `snap-YYYYMMDD`, of the whole drop. A second run on the same day leaves the snapshot that is already there. Hourly writes `snap-YYYYMMDDThh`.
-
-If that schedule is turned off, the command prints `daily snapshots are disabled` (or the schedule you named) and exits 0. Hourly is off until you turn it on.
-
-The timers run this command. Daily, weekly, monthly, and yearly timers are enabled at install. The hourly timer stays disabled.
-
-How long a snapshot is kept is in `/etc/xgbackup/config.json`, under `schedules`. There is no separate command for the counts. A new vault starts as:
-
-| Schedule | On | Keep |
-| --- | --- | --- |
-| hourly | no | 48 |
-| daily | yes | 30 |
-| weekly | yes | 12 Sundays |
-| monthly | yes | 24 snapshots dated the 1st |
-| yearly | yes | every 1 January (`keep` 0 means keep them all) |
-
-A date is removed only when every enabled tier has released it. The next `xgbackup snapshot` applies that. To turn hourly on, set `schedules.hourly.enabled` to `true` and run:
-
-```sh
-sudo systemctl enable --now xgbackup-snapshot-hourly.timer
-```
-
-## Status and listing
+## Status, listing, and restore
 
 ```sh
 xgbackup status
 xgbackup ls
-xgbackup ls --snapshot snap-20261029
-xgbackup ls --snapshot snap-20261029 --client xgb-demo
-xgbackup ls --snapshot snap-20261029 --client xgb-demo --path nested
+xgbackup ls --snapshot snap-20261214
+sudo xgbackup restore --client NAME --snapshot snap-20261214 --path . --dest /xgback/restore/NAME
+sudo xgbackup restore --all --snapshot snap-20261214 --dest /xgback/restore/all
 ```
-
-`status` prints the vault id, the pool path, free space on that pool, each account's last snapshot, and the last result of each cloud source. As root it also rewrites `/var/lib/xgbackup/status.json`.
-
-`ls` with no flags lists snapshot names. Add `--snapshot` to list accounts in that snapshot. Add `--client` to list that account's files. A directory name ends with `/`. `--path` walks into a folder. An empty folder prints `(empty)`.
-
-## Restore
-
-```sh
-sudo xgbackup restore --client xgb-demo --snapshot snap-20261029 --path nested/sample.txt --dest /tmp/sample.txt
-sudo xgbackup restore --client xgb-demo --snapshot snap-20261029 --path . --dest /xgback/restore/xgb-demo
-sudo xgbackup restore --all --snapshot snap-20261029 --dest /xgback/restore/all
-```
-
-`--path` is relative to that account's files in the snapshot. `.` is the whole account. `--all` restores every account in the snapshot and does not take `--client` or `--path`.
-
-The destination should be outside `/xgback/drop`, so the next snapshot does not freeze the restored copy. The command does not write into the live drop.
 
 ## Menu
 
@@ -150,94 +115,63 @@ The destination should be outside `/xgback/drop`, so the next snapshot does not 
 xgbackup menu
 ```
 
-This is the login shell of the `menu` user. It has two screens: this machine's address, and which machines may open the web UI. It needs a terminal.
+Two screens: this machine's address, and which machines may open the web UI. It is the login shell of `admin` only after Secure mode.
 
-## Web allow-list
+## Web and Samba allow-lists
 
 ```sh
 sudo xgbackup web allow any
-sudo xgbackup web allow 10.4.1.0/24,10.11.0.0/24
-```
-
-`any` lets every address open the web UI. Otherwise each entry is a prefix, such as `10.4.1.5/32` for one machine. The list is checked before the login page. Saving it restarts the web service. The menu can widen the list when a saved list locks the browser out.
-
-The service listens on `https://<vault>/` (port 443) unless `/etc/xgbackup/config.json` has a different `web.listen`.
-
-## Samba allow-list
-
-```sh
-sudo xgbackup smb allow any
+sudo xgbackup web allow 10.4.1.0/24
 sudo xgbackup smb allow 10.4.1.0/24
+sudo xgbackup smb sync
 ```
 
-`any` is the start. A narrower list is written into Samba `hosts allow` and into a firewall rule for TCP port 445. A machine off the list cannot open the shares. SSH and rsync are not limited by this list or by the web list.
+## Vault copy
 
-## Copy another vault
-
-The vault you are on pulls current files into itself. Snapshots are not copied.
+The copy is stored in `/var/lib/xgbackup/copy-job.json` and run by `xgbackup-copy.service`, so it continues after you leave the page.
 
 ```sh
-sudo xgbackup copy --from /mnt/old/xgback
+sudo xgbackup copy status
+sudo xgbackup copy start
+sudo xgbackup copy run
+```
+
+The web page attaches a local disk or a network host, queues folders or a whole folder group, then starts the copy. `copy run` is what the service calls. A one-shot copy of current drops is still:
+
+```sh
 sudo xgbackup copy --from /mnt/old/xgback --yes
 sudo xgbackup copy --host OTHER --user PULL --key /root/pull.key --remote-pool /xgback --accept-host --yes
 ```
 
-Without `--yes` the command lists the accounts and does not change the vault. A remote host key is shown once; `--accept-host` saves it. `--port` defaults to 22.
+## Monitoring and upgrade
 
-A local source is a pool directory. The command accepts a current pool (`drop/NAME`) and an older pool (`clients/NAME/jail/drop`). The SSH user on the other vault must be able to read that pool. An account backup key cannot.
+```sh
+sudo xgbackup monitor upload
+sudo xgbackup monitor check
+sudo xgbackup upgrade now
+sudo xgbackup upgrade testing on
+sudo xgbackup upgrade testing off
+```
 
-An account that is missing here is created, and its public key is installed when the source has one. Accounts that exist only on this vault are left in place.
+`monitor check` uploads the last snapshot details once. It reports a connection failure, a password failure, or some other issue.
+
+`upgrade testing on` points apt at `s3://files-xgbackup/testing/`. `off` points it at the public `xgbackup` suite. debian-dev publishes new packages to the testing suite with `packaging/apt-repo/publish.sh`. `--suite xgbackup` is the later promotion into the public suite.
+
+## Power
+
+```sh
+sudo xgbackup reboot
+sudo xgbackup poweroff
+```
 
 ## Cloud sources
 
-The vault pulls a git mirror, or a folder from an rclone device, into a drop account. The default account is `xgb-cloud`. The daily time starts at 21:00, before the midnight snapshot. `git` and `rclone` are installed by hand.
+Cloud entries are folders. The extra cloud settings are unchanged:
 
 ```sh
 sudo xgbackup cloud add git --name xgbackup --url https://github.com/andyhenson/xgbackup.git
-sudo xgbackup cloud add git --name private --url git@github.com:org/repo.git --key /etc/xgbackup/github.key --client xgb-cloud
-sudo xgbackup cloud add rclone --name docs --device onedrive --path DocumentsAH
 sudo xgbackup cloud list
 sudo xgbackup cloud run
-sudo xgbackup cloud run --name docs
 sudo xgbackup cloud remove docs
 sudo xgbackup cloud schedule 21:00
-sudo xgbackup cloud schedule off
 ```
-
-A git URL must not contain a token. A private repo uses an SSH URL and a key file on the vault. An rclone device is created with `rclone config` (`RCLONE_CONFIG=/etc/xgbackup/rclone.conf`) or with **Set up rclone** on the web page. `schedule off` disables the cloud timer.
-
-## Access list
-
-```sh
-sudo xgbackup access list
-sudo xgbackup access setup add USER
-sudo xgbackup access restore add USER --client xgb-demo --prefix nested
-```
-
-`access list` prints who may change the vault and who may restore. `access setup add` records a setup user. `access restore add` records a restore rule. `--client` defaults to `*` (every account). `--prefix` limits the path inside that account. These rules apply when a restore is checked against a user. The web login itself is the `menu` password.
-
-## Commands the current login does not use
-
-These still run. The web login does not ask for them.
-
-```sh
-sudo xgbackup web user add USER --email ADDRESS
-sudo xgbackup web totp USER
-sudo xgbackup web approve
-```
-
-`web user add` asks for a password and stores a separate web user. `web totp` prints an authenticator URL for that user. `web approve` prints a code for the old browser cookie. A password that matches the `menu` account is accepted first.
-
-## xgbackup-sync
-
-This is the optional push program for Windows, Mac, and Linux. rsync or Samba can be used instead. It writes the same drop.
-
-```text
-xgbackup-sync menu
-xgbackup-sync run
-xgbackup-sync -host VAULT -user NAME -key NAME.key -src DIR
-```
-
-`menu` saves the vault, the key, the host key, and the source folders, and can set a daily time. `run` is what that schedule calls. A later push can pass only `-src`. Unchanged files are reported as identical. Exit 0 is success, 2 is unreachable, 3 is auth failed, 4 is disk full.
-
-The profile is `%USERPROFILE%\.xgbackup` on Windows and `~/.xgbackup` on Mac and Linux. See `packaging/client/README.txt`.

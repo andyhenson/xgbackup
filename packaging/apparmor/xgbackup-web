@@ -1,0 +1,22 @@
+#include <tunables/global>
+
+profile xgbackup-web flags=(complain) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/ssl_certs>
+
+  capability net_bind_service,
+  capability,
+  network,
+
+  /usr/bin/xgbackup rix,
+  /usr/bin/sudo ix,
+  /etc/sudoers.d/xgbackup r,
+  /xgback/** r,
+  /etc/xgbackup/** rwl,
+  /var/lib/xgbackup/** rwl,
+  /etc/ssl/** r,
+  /proc/** r,
+  /tmp/** rw,
+  /run/** rw,
+}

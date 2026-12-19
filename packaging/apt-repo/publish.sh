@@ -1,20 +1,17 @@
 #!/bin/bash
-# Publish the xgbackup apt archive.
-# Run on debian-dev:
+# Publish an xgbackup apt archive.
+# debian-dev builds go to the testing suite:
 #   packaging/apt-repo/publish.sh [path/to/package.deb]
-# Copies the deb into a flat pool, rebuilds the signed index, copies the
-# tree to awsdev23, and syncs it to s3://files-xgbackup/xgbackup/.
-# --upload-only syncs an archive that is already built at XGBACKUP_APT_DIR.
+# Promote later with:
+#   packaging/apt-repo/publish.sh --suite xgbackup path/to/package.deb
+# --upload-only syncs an archive that is already built.
 # XGBACKUP_APT_SKIP_UPLOAD=1 indexes and signs, then stops.
 set -euo pipefail
 
-SUITE=xgbackup
-COMPONENT=xgbackup
+SUITE=testing
 ARCH=amd64
-S3_URI="s3://files-xgbackup/${SUITE}/"
+S3_BUCKET="s3://files-xgbackup"
 REMOTE_HOST="${XGBACKUP_APT_REMOTE:-andy@10.11.32.100}"
-REMOTE_DIR="${XGBACKUP_APT_REMOTE_DIR:-/home/andy/xgbackup-apt/xgbackup}"
-LOCAL_DIR="${XGBACKUP_APT_DIR:-/home/admin/xgbackup-apt/xgbackup}"
 KEY_FPR="E259C2AD3DC3EE0F214E3C0B22AD8BFA3B7E2E84"
 
 if [[ -z "${GNUPGHOME:-}" ]]; then
@@ -22,32 +19,37 @@ if [[ -z "${GNUPGHOME:-}" ]]; then
 fi
 
 usage() {
-  echo "usage: $0 [--upload-only] [package.deb]" >&2
+  echo "usage: $0 [--suite testing|xgbackup] [--upload-only] [package.deb]" >&2
   exit 2
 }
 
 upload() {
+  local remote_dir="${XGBACKUP_APT_REMOTE_DIR:-/home/andy/xgbackup-apt/${SUITE}}"
+  local s3_uri="${S3_BUCKET}/${SUITE}/"
   if [[ "$(hostname -s)" == "awsdev23" ]] && command -v aws >/dev/null 2>&1; then
-    aws s3 sync "$LOCAL_DIR" "$S3_URI" --delete --cache-control "public, max-age=60"
-    echo "Uploaded $S3_URI"
+    aws s3 sync "$LOCAL_DIR" "$s3_uri" --delete --cache-control "public, max-age=60"
+    echo "Uploaded $s3_uri"
     return
   fi
   command -v rsync >/dev/null 2>&1 || { echo "rsync is required to copy the archive to awsdev23" >&2; exit 1; }
-  ssh -o BatchMode=yes "$REMOTE_HOST" "mkdir -p '$REMOTE_DIR'"
-  rsync -a --delete -e "ssh -o BatchMode=yes" "$LOCAL_DIR/" "${REMOTE_HOST}:${REMOTE_DIR}/"
-  ssh -o BatchMode=yes "$REMOTE_HOST" "aws s3 sync '$REMOTE_DIR' '$S3_URI' --delete --cache-control 'public, max-age=60'"
-  echo "Uploaded $S3_URI via $REMOTE_HOST"
+  ssh -o BatchMode=yes "$REMOTE_HOST" "mkdir -p '$remote_dir'"
+  rsync -a --delete -e "ssh -o BatchMode=yes" "$LOCAL_DIR/" "${REMOTE_HOST}:${remote_dir}/"
+  ssh -o BatchMode=yes "$REMOTE_HOST" "aws s3 sync '$remote_dir' '$s3_uri' --delete --cache-control 'public, max-age=60'"
+  echo "Uploaded $s3_uri via $REMOTE_HOST"
 }
-
-if [[ $# -gt 2 ]]; then
-  usage
-fi
 
 upload_only=0
 deb=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --upload-only) upload_only=1 ;;
+    --suite)
+      shift
+      SUITE="${1:-}"
+      if [[ "$SUITE" != "testing" && "$SUITE" != "xgbackup" ]]; then
+        usage
+      fi
+      ;;
     -*) usage ;;
     *)
       if [[ -n "$deb" ]]; then
@@ -58,6 +60,9 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+COMPONENT="$SUITE"
+LOCAL_DIR="${XGBACKUP_APT_DIR:-/home/admin/xgbackup-apt/${SUITE}}"
 
 if [[ "$upload_only" -eq 1 ]]; then
   upload
@@ -89,10 +94,10 @@ conf="$(mktemp)"
 cat > "$conf" <<EOF
 APT::FTPArchive::Release::Origin "xgbackup";
 APT::FTPArchive::Release::Label "xgbackup";
-APT::FTPArchive::Release::Suite "xgbackup";
-APT::FTPArchive::Release::Codename "xgbackup";
+APT::FTPArchive::Release::Suite "${SUITE}";
+APT::FTPArchive::Release::Codename "${SUITE}";
 APT::FTPArchive::Release::Architectures "amd64";
-APT::FTPArchive::Release::Components "xgbackup";
+APT::FTPArchive::Release::Components "${COMPONENT}";
 APT::FTPArchive::Release::Description "xgbackup packages";
 EOF
 
