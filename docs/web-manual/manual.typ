@@ -7,8 +7,6 @@
   #text(size: 22pt, weight: "bold")[XG Backup]
   #linebreak()
   #text(size: 14pt)[Web interface]
-  #linebreak()
-  Version 0.9.0
 ]
 
 #outline()
@@ -21,7 +19,7 @@ Log in with the `admin` password. After login the menu stays on the left. The ho
 
 The console menu is not the login shell until Secure mode is turned on. It only sets this machine's address and which machines may open the web pages.
 
-Screenshots of each page belong in `img/` next to this file, taken from a test vault after 0.9.0 is installed. This edition is the text of every button.
+Screenshots of each page belong in `img/` next to this file, taken from a test vault after the package is installed. This edition is the text of every button.
 
 = System
 

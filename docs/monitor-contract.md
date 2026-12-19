@@ -14,7 +14,7 @@ Updated by `xgbackup status` and by every `xgbackup snapshot` run.
 {
   "vault_id": "6b9c1c0e-3e1a-4f2b-9a1d-0c5e8a7b6d11",
   "time": "2026-09-27T17:00:00Z",
-  "version": "0.7.0",
+  "version": "VERSION",
   "latest_snapshot": "snap-20261029",
   "backup_status": "good",
   "disk_status": "good",

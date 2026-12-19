@@ -2,7 +2,7 @@
 
 `xgbackup` is the vault command. Run it with no arguments to print a short list. The installed copy is `/usr/share/doc/xgbackup/commands.md`.
 
-Version 0.9.0 does not upgrade an existing 0.8 pool. Install it on a fresh machine and create a fresh btrfs volume.
+This layout does not upgrade an older pool. Install it on a fresh machine and create a fresh btrfs volume. See [install.md](install.md).
 
 ## Who can run a command
 

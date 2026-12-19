@@ -1,6 +1,6 @@
 # Menu, web UI, and Samba
 
-Day-to-day setup is the web UI. The console menu only sets this machine's address and which machines may open the web UI. The same actions exist as commands. The command list is [commands.md](commands.md).
+Install the package from the apt repository first. See [install.md](install.md). Day-to-day setup is the web UI. The console menu only sets this machine's address and which machines may open the web UI. The same actions exist as commands. The command list is [commands.md](commands.md).
 
 ## Menu
 
